@@ -36,7 +36,7 @@ export default function FormDialog({
       <dialog ref={ref} className="sheet">
         <form key={key} method="post" onSubmit={onSubmit} className="space-y-4 whitespace-normal p-5 text-left">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-semibold">{title}</h2>
+            <h2 className="text-lg font-semibold">{title}</h2>
             <button type="button" className="icon-btn -mr-2 text-muted hover:bg-raised" onClick={() => ref.current?.close()} aria-label={t("Đóng")}><X /></button>
           </div>
           {children}

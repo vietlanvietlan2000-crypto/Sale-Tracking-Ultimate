@@ -46,12 +46,12 @@ export default async function Dashboard() {
         <Link href="/so-quy" className="btn max-sm:hidden"><Wallet />{t("Sổ quỹ")}</Link>
       </PageHeader>
 
-      <section className="grid grid-cols-1 gap-6 rounded-3xl bg-side p-5 text-white sm:p-7 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] lg:gap-10 dark:border dark:border-line">
+      <section className="card grid grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] lg:gap-8">
         <div className="flex flex-col justify-between gap-5">
           <div>
-            <div className="text-sm text-white/70">{t("Doanh thu hôm nay")}</div>
-            <div className="mt-2 font-display text-4xl font-bold tracking-tight tabular-nums">{money(todaySum.revenue)}</div>
-            <div className="mt-2 flex items-center gap-1.5 text-sm text-white/70">
+            <h2 className="card-title">{t("Doanh thu hôm nay")}</h2>
+            <div className="mt-2 glow text-4xl font-extrabold tracking-tight tabular-nums text-accent-text">{money(todaySum.revenue)}</div>
+            <div className="mt-2 flex items-center gap-1.5 text-sm text-muted">
               {change === null ? t("{n} đơn", { n: todaySum.orders }) : (
                 <>
                   {change >= 0 ? <TrendingUp className="size-4 text-accent" /> : <TrendingDown className="size-4" />}
@@ -60,14 +60,14 @@ export default async function Dashboard() {
               )}
             </div>
           </div>
-          <dl className="grid grid-cols-2 gap-4 border-t border-white/15 pt-4 text-sm">
-            <div><dt className="text-white/70">{t("Số đơn")}</dt><dd className="mt-0.5 font-display text-lg font-semibold">{todaySum.orders}</dd></div>
-            {isAdmin && <div><dt className="text-white/70">{t("Lợi nhuận gộp")}</dt><dd className="mt-0.5 font-display text-lg font-semibold">{shortMoney(todaySum.grossProfit)}</dd></div>}
+          <dl className="grid grid-cols-2 gap-4 border-t border-line pt-4 text-sm">
+            <div><dt className="text-muted">{t("Số đơn")}</dt><dd className="mt-0.5 text-lg font-semibold">{todaySum.orders}</dd></div>
+            {isAdmin && <div><dt className="text-muted">{t("Lợi nhuận gộp")}</dt><dd className="mt-0.5 text-lg font-semibold">{shortMoney(todaySum.grossProfit)}</dd></div>}
           </dl>
         </div>
         <div>
-          <div className="mb-4 text-sm text-white/70">{t("Doanh thu 14 ngày gần nhất")}</div>
-          <BarChart data={chart} onNavy />
+          <h2 className="card-title mb-4">{t("Doanh thu 14 ngày gần nhất")}</h2>
+          <BarChart data={chart} highlightLast />
         </div>
       </section>
 
@@ -87,7 +87,7 @@ export default async function Dashboard() {
                 <li key={s.id}>
                   <Link href={`/ban-hang/${s.id}`} className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-raised/60 sm:px-5">
                     <span className="min-w-0"><span className="block truncate text-sm font-medium">{s.customer?.name ?? (s.guestName || t("Khách lẻ"))}</span><span className="text-xs text-muted">{s.code}, {dateVN(s.date)}</span></span>
-                    <span className="shrink-0 font-display font-semibold tabular-nums">{money(s.total)}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{money(s.total)}</span>
                   </Link>
                 </li>
               ))}
@@ -100,7 +100,7 @@ export default async function Dashboard() {
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between gap-3"><dt className="text-muted">{t("Tiền mặt")}</dt><dd className="font-medium tabular-nums">{money(bal("CASH"))}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">{t("Ngân hàng")}</dt><dd className="font-medium tabular-nums">{money(bal("BANK"))}</dd></div>
-              <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2.5"><dt className="font-medium">{t("Tổng quỹ")}</dt><dd className="font-display text-lg font-semibold tabular-nums">{money(bal("CASH") + bal("BANK"))}</dd></div>
+              <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2.5"><dt className="font-medium">{t("Tổng quỹ")}</dt><dd className="text-lg font-semibold tabular-nums">{money(bal("CASH") + bal("BANK"))}</dd></div>
             </dl>
           </div>
           <div className="card card-pad">

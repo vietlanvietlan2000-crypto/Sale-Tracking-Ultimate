@@ -44,12 +44,12 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       <div className="card print-area mx-auto max-w-3xl p-5 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div>
-            <div className="font-display text-xl font-bold">{settings.shopName}</div>
+            <div className="text-xl font-bold">{settings.shopName}</div>
             {settings.shopAddress && <div className="text-sm text-muted">{settings.shopAddress}</div>}
             {settings.shopPhone && <div className="text-sm text-muted">{t("ĐT")}: {settings.shopPhone}</div>}
           </div>
           <div className="sm:text-right">
-            <div className="font-display text-xl font-bold">{t("Hóa đơn bán hàng")}</div>
+            <div className="text-xl font-bold">{t("Hóa đơn bán hàng")}</div>
             <div className="text-sm">{t("Số")}: {sale.code}</div>
             <div className="text-sm">{t("Ngày")}: {dateVN(sale.date)}</div>
             <div className="no-print mt-1"><StatusBadge status={sale.status} remaining={remaining} /></div>
@@ -77,7 +77,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
         <div className="ml-auto mt-3 space-y-2 text-sm sm:max-w-xs">
           <div className="flex justify-between"><span>{t("Tổng tiền hàng")}</span><span>{money(sale.subtotal)}</span></div>
           {num(sale.discount) > 0 && <div className="flex justify-between"><span>{t("Chiết khấu")}</span><span>−{money(sale.discount)}</span></div>}
-          <div className="flex justify-between font-display text-lg font-bold"><span>{t("Tổng cộng")}</span><span>{money(sale.total)}</span></div>
+          <div className="flex justify-between text-lg font-bold"><span>{t("Tổng cộng")}</span><span>{money(sale.total)}</span></div>
           <div className="flex justify-between"><span>{t("Đã thanh toán")}</span><span>{money(paid)}</span></div>
           {sale.status === "COMPLETED" && <div className={`flex justify-between font-semibold ${remaining > 0 ? "text-bad" : "text-good"}`}><span>{t("Còn nợ")}</span><span>{money(remaining)}</span></div>}
           {sale.dueDate && <div className="flex justify-between"><span>{t("Hạn thanh toán")}</span><span>{dateVN(sale.dueDate)}</span></div>}

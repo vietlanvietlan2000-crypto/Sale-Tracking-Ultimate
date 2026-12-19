@@ -8,7 +8,7 @@ export default function Filters({ q, placeholder, children }: { q?: string; plac
   const { t } = useI18n();
   const [open, setOpen] = useState(q === undefined);
   return (
-    <form className="no-print mb-4 flex flex-wrap items-end gap-2 sm:gap-3">
+    <form className="no-print card mb-4 flex flex-wrap items-end gap-2 p-3 sm:gap-3 sm:p-4">
       {q !== undefined && (
         <div className="relative min-w-0 flex-1 basis-0 sm:min-w-56">
           <Search className="pointer-events-none absolute bottom-3.5 left-3 size-4 text-muted sm:bottom-3" />

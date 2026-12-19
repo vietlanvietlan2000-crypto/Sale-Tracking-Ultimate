@@ -266,6 +266,7 @@ export const en = {
   "Trả trước đầu kỳ": "Opening prepayment",
   "Trích từ phiếu {money}": "Part of a {money} voucher",
   "Ngôn ngữ": "Language",
+  "Bật / tắt hiệu ứng nền": "Toggle background effects",
   "Đổi giao diện sáng / tối": "Switch light / dark theme",
   "In": "Print",
   "Tên cửa hàng": "Store name",

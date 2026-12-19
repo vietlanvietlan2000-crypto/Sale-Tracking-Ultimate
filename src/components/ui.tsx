@@ -7,7 +7,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="page-title">{title}</h1>
+        <h1 className="page-title"><span className="neon">{title}</span></h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {children && <div className="no-print flex flex-wrap gap-2">{children}</div>}
@@ -16,11 +16,11 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 }
 
 export function Stat({ label, value, hint, tone = "default", href }: { label: string; value: string; hint?: string; tone?: "default" | "good" | "bad" | "warn"; href?: string }) {
-  const color = { default: "", good: "text-good", bad: "text-bad", warn: "text-warn" }[tone];
+  const color = { default: "glow", good: "text-good", bad: "text-bad", warn: "text-warn" }[tone];
   const body = (
     <>
       <div className="text-xs font-medium text-muted sm:text-sm">{label}</div>
-      <div className={`mt-1.5 font-display text-lg font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-2xl ${color}`}>{value}</div>
+      <div className={`mt-1.5 text-lg font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl ${color}`}>{value}</div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
     </>
   );

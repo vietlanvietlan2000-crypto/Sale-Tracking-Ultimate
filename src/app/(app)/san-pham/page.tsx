@@ -58,7 +58,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 <tr key={p.id}>
                   <td className="wide">
                     <div className="flex items-center gap-3">
-                      {p.imageUrl ? <img src={p.imageUrl} alt="" className="size-11 rounded-xl object-cover" /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-raised font-display font-semibold uppercase text-muted" aria-hidden>{p.name.slice(0, 1)}</div>}
+                      {p.imageUrl ? <img src={p.imageUrl} alt="" className="size-11 rounded-xl object-cover" /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-raised font-semibold uppercase text-muted" aria-hidden>{p.name.slice(0, 1)}</div>}
                       <div><div className="font-medium">{p.name}</div><div className="text-xs text-muted">{p.sku}{p.barcode ? `, ${p.barcode}` : ""}</div></div>
                     </div>
                   </td>

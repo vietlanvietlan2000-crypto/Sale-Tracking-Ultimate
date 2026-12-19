@@ -42,11 +42,11 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
       <div className="card print-area mx-auto max-w-3xl p-5 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div>
-            <div className="font-display text-xl font-bold">{settings.shopName}</div>
+            <div className="text-xl font-bold">{settings.shopName}</div>
             {settings.shopAddress && <div className="text-sm text-muted">{settings.shopAddress}</div>}
           </div>
           <div className="sm:text-right">
-            <div className="font-display text-xl font-bold">{t("Phiếu nhập hàng")}</div>
+            <div className="text-xl font-bold">{t("Phiếu nhập hàng")}</div>
             <div className="text-sm">{t("Số")}: {p.code}</div>
             <div className="text-sm">{t("Ngày")}: {dateVN(p.date)}</div>
             <div className="no-print mt-1"><StatusBadge status={p.status} remaining={remaining} /></div>
@@ -71,7 +71,7 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
           </tbody>
         </table></div>
         <div className="ml-auto mt-3 space-y-2 text-sm sm:max-w-xs">
-          <div className="flex justify-between font-display text-lg font-bold"><span>{t("Tổng cộng")}</span><span>{money(p.total)}</span></div>
+          <div className="flex justify-between text-lg font-bold"><span>{t("Tổng cộng")}</span><span>{money(p.total)}</span></div>
           <div className="flex justify-between"><span>{t("Đã trả")}</span><span>{money(paid)}</span></div>
           {p.status === "COMPLETED" && <div className={`flex justify-between font-semibold ${remaining > 0 ? "text-bad" : "text-good"}`}><span>{t("Còn nợ NCC")}</span><span>{money(remaining)}</span></div>}
           {p.dueDate && <div className="flex justify-between"><span>{t("Hạn thanh toán")}</span><span>{dateVN(p.dueDate)}</span></div>}

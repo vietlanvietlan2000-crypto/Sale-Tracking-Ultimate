@@ -7,6 +7,7 @@ export type Key = keyof typeof en;
 
 export const LANG_COOKIE = "st_lang";
 export const THEME_COOKIE = "st_theme";
+export const FX_COOKIE = "st_fx";
 
 /** Thông báo từ máy chủ có kèm số liệu */
 const patterns: [RegExp, string][] = [
@@ -41,7 +42,7 @@ export function makeI18n(locale: Locale) {
     },
     shortMoney(v: number) {
       const abs = Math.abs(v);
-      const short = (div: number, unit: string) => String(Math.round((v / div) * 10) / 10) + unit;
+      const short = (div: number, unit: string) => String(Math.round((v / div) * 10) / 10).replace(".", isEn ? "." : ",") + unit;
       if (abs >= 1e9) return short(1e9, isEn ? "B" : " tỷ");
       if (abs >= 1e6) return short(1e6, isEn ? "M" : " tr");
       if (abs >= 1e3) return Math.round(v / 1e3) + "k";

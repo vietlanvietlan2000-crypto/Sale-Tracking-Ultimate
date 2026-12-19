@@ -195,7 +195,7 @@ export default function OrderForm({
         )}
       </div>
 
-      <div className="card card-pad space-y-4 self-start lg:sticky lg:top-6">
+      <div className="card card-pad space-y-4 self-start lg:sticky lg:top-32">
         <div className="relative">
           <span className="label">{t(isSale ? "Khách hàng" : "Nhà cung cấp")}</span>
           {party ? (
@@ -234,7 +234,7 @@ export default function OrderForm({
               <input type="number" inputMode="decimal" min={0} className="input no-spin max-w-36 text-right tabular-nums" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
             </label>
           )}
-          <div className="flex items-baseline justify-between"><span className="font-medium">{t("Cần thanh toán")}</span><span className="font-display text-2xl font-bold tabular-nums">{money(total)}</span></div>
+          <div className="flex items-baseline justify-between"><span className="font-medium">{t("Cần thanh toán")}</span><span className="text-2xl font-bold tabular-nums">{money(total)}</span></div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -281,7 +281,7 @@ export default function OrderForm({
         <div className="flex items-center gap-4">
           <div>
             <div className="text-xs text-muted">{t("{n} mặt hàng", { n: lines.length })}</div>
-            <div className="font-display text-lg font-bold tabular-nums">{money(total)}</div>
+            <div className="text-lg font-bold tabular-nums">{money(total)}</div>
           </div>
           {saveButton}
         </div>

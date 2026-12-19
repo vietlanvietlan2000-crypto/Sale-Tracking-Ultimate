@@ -44,8 +44,31 @@ export default function Nav({ shopName, userName, isAdmin, logout }: { shopName:
   // Màn hình tạo đơn có thanh thanh toán riêng ở đáy
   const creating = path.endsWith("/moi");
 
+  const visible = (items: Item[]) => items.filter((i) => isAdmin || !i.adminOnly);
+
+  const brand = (
+    <Link href="/" className="flex min-w-0 items-center gap-3">
+      <img src="/icon-192.png" alt="" className="size-10 rounded-xl shadow-[0_3px_10px_rgba(var(--fx),.35)] lg:size-11" />
+      <span className="min-w-0">
+        <span className="brand-name neon block truncate pr-1 text-base lg:text-xl">{shopName}</span>
+        <span className="block truncate text-xs font-semibold text-accent-text">Sale Tracking Ultimate</span>
+      </span>
+    </Link>
+  );
+  const account = (
+    <>
+      <span className="min-w-0 flex-1 text-sm lg:text-right">
+        <span className="block truncate font-semibold">{userName}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted lg:justify-end"><span className="size-2 rounded-full bg-good shadow-[0_0_8px_var(--good)]" />{t(isAdmin ? "Quản trị" : "Nhân viên")}</span>
+      </span>
+      <form action={logout}>
+        <button className="icon-btn size-9 border border-line bg-surface text-muted hover:border-bad hover:text-bad [&_svg]:size-[18px]" aria-label={t("Đăng xuất")} title={t("Đăng xuất")}><LogOut /></button>
+      </form>
+    </>
+  );
+  const tabClass = (on: boolean) => `flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${on ? "text-accent-text" : "text-muted"}`;
   const tab = (i: Item) => (
-    <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined} className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${active(i.href) ? "text-accent" : "text-white/70"}`}>
+    <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined} className={tabClass(active(i.href))}>
       <i.icon className="size-5" />
       {t(i.label)}
     </Link>
@@ -53,35 +76,43 @@ export default function Nav({ shopName, userName, isAdmin, logout }: { shopName:
 
   return (
     <>
-      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-side px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-white lg:hidden">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
-          <img src="/icon-192.png" alt="" className="size-9 rounded-xl" />
-          <span className="truncate font-display font-semibold">{shopName}</span>
-        </Link>
-        <Preferences />
+      <header className="topbar no-print sticky top-0 z-30 border-b border-line bg-head pt-[env(safe-area-inset-top)] shadow-[var(--shadow)]">
+        <div className="mx-auto max-w-[1500px] px-4 py-2 sm:px-6">
+          <div className="flex items-center justify-between gap-4">
+            {brand}
+            <div className="flex shrink-0 items-center gap-4">
+              <div className="hidden max-w-60 items-center gap-3 lg:flex">{account}</div>
+              <Preferences />
+            </div>
+          </div>
+          <nav className="seg mt-2 hidden w-full lg:flex">
+            {groups.flatMap((g) => visible(g.items)).map((i) => (
+              <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined} className="seg-item h-9 flex-auto px-2">
+                <i.icon className="max-xl:hidden" />
+                {t(i.label)}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </header>
 
-      {open && <div className="no-print fixed inset-0 z-40 bg-[#050c13]/60 lg:hidden" onClick={() => setOpen(false)} />}
-      <aside className={`no-print fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-side text-white transition-[translate,visibility] duration-200 lg:visible lg:w-64 lg:translate-x-0 dark:border-r dark:border-line ${open ? "" : "invisible -translate-x-full"}`}>
-        <div className="flex items-center gap-3 px-5 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))]">
-          <img src="/icon-192.png" alt="" className="size-10 rounded-xl" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-display font-semibold">{shopName}</div>
-            <div className="text-xs text-white/60">Sale Tracking Ultimate</div>
-          </div>
-          <button type="button" className="icon-btn -mr-2 text-white/70 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label={t("Đóng")}><X /></button>
+      {open && <div className="no-print fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setOpen(false)} />}
+      <aside className={`no-print fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-line bg-surface transition-[translate,visibility] duration-200 lg:hidden ${open ? "" : "invisible -translate-x-full"}`}>
+        <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))]" onClick={() => setOpen(false)}>
+          {brand}
+          <button type="button" className="icon-btn -mr-2 text-muted hover:bg-raised" aria-label={t("Đóng")}><X /></button>
         </div>
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-2">
           {groups.map((g) => (
             <div key={g.title}>
-              <div className="px-3 pb-1.5 text-xs text-white/60">{t(g.title)}</div>
-              {g.items.filter((i) => isAdmin || !i.adminOnly).map((i) => (
+              <div className="px-3 pb-1.5 text-xs font-bold uppercase tracking-wide text-muted">{t(g.title)}</div>
+              {visible(g.items).map((i) => (
                 <Link
                   key={i.href}
                   href={i.href}
                   onClick={() => setOpen(false)}
                   aria-current={active(i.href) ? "page" : undefined}
-                  className={`flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors lg:h-10 ${active(i.href) ? "bg-accent text-navy" : "text-white/75 hover:bg-white/10 hover:text-white"}`}
+                  className={`flex h-11 items-center gap-3 rounded-xl border px-3 text-sm font-semibold ${active(i.href) ? "border-accent bg-accent-soft text-accent-text" : "border-transparent hover:bg-raised"}`}
                 >
                   <i.icon className="size-[18px]" />
                   {t(i.label)}
@@ -90,29 +121,15 @@ export default function Nav({ shopName, userName, isAdmin, logout }: { shopName:
             </div>
           ))}
         </nav>
-        <div className="space-y-3 border-t border-white/10 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="hidden lg:block"><Preferences /></div>
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 font-display text-sm font-semibold uppercase">{userName.slice(0, 1)}</div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{userName}</div>
-              <div className="text-xs text-white/60">{t(isAdmin ? "Quản trị" : "Nhân viên")}</div>
-            </div>
-            <form action={logout}>
-              <button className="icon-btn text-white/70 hover:bg-white/10 hover:text-white" aria-label={t("Đăng xuất")} title={t("Đăng xuất")}><LogOut /></button>
-            </form>
-          </div>
-        </div>
+        <div className="flex items-center gap-3 border-t border-line p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{account}</div>
       </aside>
 
       {!creating && (
-        <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-5 bg-side pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-t dark:border-line">
+        <nav className="topbar no-print fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
           {tabs.slice(0, 2).map(tab)}
-          <Link href="/ban-hang/moi" aria-label={t("Tạo đơn bán")} className="m-auto flex size-12 items-center justify-center rounded-2xl bg-accent text-navy transition-transform active:scale-90">
-            <Plus className="size-6" />
-          </Link>
+          <Link href="/ban-hang/moi" aria-label={t("Tạo đơn bán")} className="btn btn-primary m-auto size-12 px-0 [&_svg]:size-6"><Plus /></Link>
           {tab(tabs[2])}
-          <button type="button" onClick={() => setOpen(true)} className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-white/70">
+          <button type="button" onClick={() => setOpen(true)} className={tabClass(false)}>
             <Menu className="size-5" />
             Menu
           </button>
