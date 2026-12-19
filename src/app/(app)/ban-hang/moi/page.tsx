@@ -9,7 +9,7 @@ export default async function NewSalePage() {
   return (
     <>
       <PageHeader title="Tạo đơn bán" />
-      <OrderForm mode="sale" products={products} parties={parties} today={isoDay()} submit={submitSale} />
+      <OrderForm mode="sale" products={products.map((p) => ({ ...p, cost: 0 }))} parties={parties} today={isoDay()} submit={submitSale} />
     </>
   );
 }

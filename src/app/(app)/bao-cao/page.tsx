@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
 import { dateVN, dayRange, money, qty } from "@/lib/format";
 import { rangeParams } from "@/lib/options";
 import { dailyRevenue, profitSummary, topProducts } from "@/lib/reports";
@@ -6,6 +8,7 @@ import PrintButton from "@/components/PrintButton";
 import { DateFilter, PageHeader, Stat } from "@/components/ui";
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if ((await requireUser()).role !== "ADMIN") redirect("/");
   const { from, to } = rangeParams(await searchParams);
   const range = dayRange(from, to);
   const [sum, daily, top] = await Promise.all([profitSummary(range), dailyRevenue(range), topProducts(range, 15)]);

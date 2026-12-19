@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { money, num } from "@/lib/format";
 import { supplierDebts } from "@/lib/services";
@@ -6,6 +7,7 @@ import { SupplierForm } from "@/components/EntityForms";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function SuppliersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const isAdmin = (await requireUser()).role === "ADMIN";
   const { q = "", filter = "" } = await searchParams;
   const [raw, debts] = await Promise.all([
     prisma.supplier.findMany({
@@ -21,7 +23,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Nhà cung cấp & công nợ" subtitle={`${rows.length} nhà cung cấp`}>
-        <SupplierForm />
+        <SupplierForm isAdmin={isAdmin} />
       </PageHeader>
       <form className="no-print mb-4 flex flex-wrap items-end gap-2">
         <div className="min-w-48 flex-1"><label className="label">Tìm kiếm</label><input name="q" defaultValue={q} className="input" placeholder="Tên, mã, số điện thoại" /></div>
@@ -43,7 +45,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
                   <td><Link href={`/nha-cung-cap/${c.id}`} className="font-medium text-brand-600 hover:underline">{c.name}</Link></td>
                   <td>{c.phone}</td>
                   <td className={`num font-medium ${c.debt > 0 ? "text-amber-600" : ""}`}>{money(c.debt)}</td>
-                  <td className="text-right"><SupplierForm s={c} /></td>
+                  <td className="text-right"><SupplierForm s={c} isAdmin={isAdmin} /></td>
                 </tr>
               ))}
             </tbody>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dateVN, isoDay, methodLabel, money, num } from "@/lib/format";
 import { supplierDebts } from "@/lib/services";
@@ -8,6 +9,7 @@ import { SupplierForm } from "@/components/EntityForms";
 import { PageHeader, Stat } from "@/components/ui";
 
 export default async function SupplierDetail({ params }: { params: Promise<{ id: string }> }) {
+  const isAdmin = (await requireUser()).role === "ADMIN";
   const { id } = await params;
   const s = await prisma.supplier.findUnique({
     where: { id },
@@ -33,7 +35,7 @@ export default async function SupplierDetail({ params }: { params: Promise<{ id:
     <>
       <PageHeader title={s.name} subtitle={`${s.code}${s.phone ? " · " + s.phone : ""}${s.taxCode ? " · MST " + s.taxCode : ""}`}>
         <Link href="/nha-cung-cap" className="btn">← Danh sách</Link>
-        <SupplierForm s={plain} />
+        <SupplierForm s={plain} isAdmin={isAdmin} />
         <CashForm type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={s} defaultCategory="Trả nợ NCC" defaultAmount={Math.max(debt, 0)} trigger="💸 Trả nợ NCC" triggerClass="btn btn-primary" />
       </PageHeader>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">

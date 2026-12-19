@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dateVN, dayRange, isoDay, money, num, qty, shortMoney } from "@/lib/format";
 import { dailyRevenue, profitSummary } from "@/lib/reports";
@@ -7,6 +8,7 @@ import BarChart from "@/components/BarChart";
 import { PageHeader, Stat } from "@/components/ui";
 
 export default async function Dashboard() {
+  const isAdmin = (await requireUser()).role === "ADMIN";
   const today = isoDay();
   const start = isoDay(new Date(Date.now() - 13 * 86400000));
   const monthStart = today.slice(0, 8) + "01";
@@ -39,9 +41,9 @@ export default async function Dashboard() {
         <Link href="/so-quy" className="btn">Sổ quỹ</Link>
       </PageHeader>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Doanh thu hôm nay" value={money(todaySum.revenue)} hint={`${todaySum.orders} đơn · LN gộp ${shortMoney(todaySum.grossProfit)}`} />
+        <Stat label="Doanh thu hôm nay" value={money(todaySum.revenue)} hint={`${todaySum.orders} đơn${isAdmin ? ` · LN gộp ${shortMoney(todaySum.grossProfit)}` : ""}`} />
         <Stat label="Doanh thu tháng này" value={money(monthSum.revenue)} hint={`${monthSum.orders} đơn`} />
-        <Stat label="Lợi nhuận tháng" value={money(monthSum.netProfit)} tone={monthSum.netProfit >= 0 ? "good" : "bad"} hint="Sau giá vốn & chi phí" />
+        {isAdmin && <Stat label="Lợi nhuận tháng" value={money(monthSum.netProfit)} tone={monthSum.netProfit >= 0 ? "good" : "bad"} hint="Sau giá vốn & chi phí" />}
         <Stat label="Tiền mặt / Ngân hàng" value={shortMoney(bal("CASH")) + " / " + shortMoney(bal("BANK"))} hint={`Tổng quỹ ${money(bal("CASH") + bal("BANK"))}`} />
         <Stat label="Khách nợ mình" value={money(receivable)} tone={receivable ? "warn" : "default"} />
         <Stat label="Mình nợ NCC" value={money(payable)} tone={payable ? "warn" : "default"} />

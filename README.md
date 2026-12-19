@@ -17,7 +17,7 @@ Phần mềm quản lý bán hàng chạy trên giao diện web: nhập **đơn 
 | Báo cáo | Doanh thu, giá vốn, lợi nhuận gộp, chi phí theo loại, lợi nhuận ròng, sản phẩm bán chạy |
 | Cài đặt | Thông tin cửa hàng, tài khoản nhân viên (quyền Quản trị / Nhân viên), đổi mật khẩu, nhập dữ liệu app cũ |
 
-Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi. Chỉ Quản trị được hủy đơn, xóa phiếu, kiểm kê kho, sửa cài đặt.
+Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sản phẩm / khách hàng / nhà cung cấp. Chỉ Quản trị được xem báo cáo và lợi nhuận, sửa giá vốn, giá bán, nợ đầu kỳ, hạn mức nợ, hủy đơn, xóa phiếu, kiểm kê kho, sửa cài đặt. Khóa tài khoản hoặc đổi quyền có hiệu lực ngay ở lượt thao tác kế tiếp.
 
 ## Cách tính
 

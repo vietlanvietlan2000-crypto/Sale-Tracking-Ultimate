@@ -10,7 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const settings = await getSettings();
   return (
     <div className="min-h-screen">
-      <Nav shopName={settings.shopName} userName={user.name} logout={logout} />
+      <Nav shopName={settings.shopName} userName={user.name} isAdmin={user.role === "ADMIN"} logout={logout} />
       <main className="lg:pl-60 print:pl-0">
         <div className="mx-auto max-w-7xl p-4 sm:p-6">{children}</div>
       </main>

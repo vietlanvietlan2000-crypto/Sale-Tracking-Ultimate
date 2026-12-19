@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dateVN, isoDay, methodLabel, money, num } from "@/lib/format";
 import { customerDebts } from "@/lib/services";
@@ -8,6 +9,7 @@ import { CustomerForm } from "@/components/EntityForms";
 import { PageHeader, Stat } from "@/components/ui";
 
 export default async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
+  const isAdmin = (await requireUser()).role === "ADMIN";
   const { id } = await params;
   const c = await prisma.customer.findUnique({
     where: { id },
@@ -35,7 +37,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
     <>
       <PageHeader title={c.name} subtitle={`${c.code}${c.phone ? " · " + c.phone : ""}${c.address ? " · " + c.address : ""}`}>
         <Link href="/khach-hang" className="btn">← Danh sách</Link>
-        <CustomerForm c={plain} />
+        <CustomerForm c={plain} isAdmin={isAdmin} />
         <CashForm type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={c} defaultCategory="Thu nợ khách" defaultAmount={Math.max(debt, 0)} trigger="💵 Thu nợ" triggerClass="btn btn-primary" />
       </PageHeader>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">

@@ -37,7 +37,7 @@ function refresh() {
 
 /* ---------- Sản phẩm ---------- */
 export async function saveProduct(_: ActionState, f: FormData): Promise<ActionState> {
-  await requireUser();
+  const isAdmin = (await requireUser()).role === "ADMIN";
   try {
     const id = s(f, "id");
     const name = s(f, "name");
@@ -53,14 +53,15 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
       barcode: s(f, "barcode") || null,
       category: s(f, "category"),
       unit: s(f, "unit") || "cái",
-      cost: n(f, "cost"),
-      price: n(f, "price"),
+      // Nhân viên không được đặt giá vốn, và chỉ đặt giá bán khi tạo sản phẩm mới
+      ...(isAdmin ? { cost: n(f, "cost") } : {}),
+      ...(isAdmin || !id ? { price: n(f, "price") } : {}),
       minStock: n(f, "minStock"),
       imageUrl: s(f, "imageUrl") || null,
       active: s(f, "active") !== "false",
     };
     if (id) await prisma.product.update({ where: { id }, data });
-    else await prisma.product.create({ data: { ...data, stock: n(f, "stock") } });
+    else await prisma.product.create({ data: { ...data, stock: isAdmin ? n(f, "stock") : 0 } });
     refresh();
     return { ok: "Đã lưu sản phẩm." };
   } catch (e) {
@@ -82,7 +83,7 @@ export async function adjustStock(_: ActionState, f: FormData): Promise<ActionSt
 
 /* ---------- Khách hàng / NCC ---------- */
 export async function saveCustomer(_: ActionState, f: FormData): Promise<ActionState> {
-  await requireUser();
+  const isAdmin = (await requireUser()).role === "ADMIN";
   try {
     const id = s(f, "id");
     const name = s(f, "name");
@@ -91,8 +92,7 @@ export async function saveCustomer(_: ActionState, f: FormData): Promise<ActionS
       name,
       phone: s(f, "phone"),
       address: s(f, "address"),
-      creditLimit: n(f, "creditLimit"),
-      openingDebt: n(f, "openingDebt"),
+      ...(isAdmin ? { creditLimit: n(f, "creditLimit"), openingDebt: n(f, "openingDebt") } : {}),
       note: s(f, "note"),
       active: s(f, "active") !== "false",
     };
@@ -106,7 +106,7 @@ export async function saveCustomer(_: ActionState, f: FormData): Promise<ActionS
 }
 
 export async function saveSupplier(_: ActionState, f: FormData): Promise<ActionState> {
-  await requireUser();
+  const isAdmin = (await requireUser()).role === "ADMIN";
   try {
     const id = s(f, "id");
     const name = s(f, "name");
@@ -116,7 +116,7 @@ export async function saveSupplier(_: ActionState, f: FormData): Promise<ActionS
       phone: s(f, "phone"),
       address: s(f, "address"),
       taxCode: s(f, "taxCode"),
-      openingDebt: n(f, "openingDebt"),
+      ...(isAdmin ? { openingDebt: n(f, "openingDebt") } : {}),
       note: s(f, "note"),
       active: s(f, "active") !== "false",
     };
@@ -248,7 +248,7 @@ export async function saveSettings(_: ActionState, f: FormData): Promise<ActionS
 }
 
 export async function saveUser(_: ActionState, f: FormData): Promise<ActionState> {
-  await requireAdmin();
+  const me = await requireAdmin();
   try {
     const username = s(f, "username").toLowerCase();
     const password = s(f, "password");
@@ -261,6 +261,7 @@ export async function saveUser(_: ActionState, f: FormData): Promise<ActionState
       active: s(f, "active") !== "false",
       ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
     };
+    if (existing?.id === me.id && (data.role !== "ADMIN" || !data.active)) return { error: "Không thể tự khóa hoặc tự bỏ quyền Quản trị của chính mình." };
     if (existing) await prisma.user.update({ where: { username }, data });
     else await prisma.user.create({ data: { ...data, username, passwordHash: data.passwordHash! } });
     refresh();

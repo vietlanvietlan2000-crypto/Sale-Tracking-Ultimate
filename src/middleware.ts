@@ -10,7 +10,7 @@ export async function middleware(req: NextRequest) {
     url.search = "";
     return NextResponse.redirect(url);
   }
-  if (user && isLogin) return NextResponse.redirect(new URL("/", req.url));
+  // Trang /login tự chuyển về trang chủ nếu tài khoản còn hiệu lực (cần đọc database nên không làm ở đây)
   return NextResponse.next();
 }
 

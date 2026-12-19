@@ -78,7 +78,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       <div className="no-print mx-auto mt-4 grid max-w-3xl gap-4 sm:grid-cols-2">
         <div className="card card-pad text-sm">
           <div className="mb-2 font-semibold">Thông tin nội bộ</div>
-          <div className="flex justify-between"><span className="text-slate-500">Lợi nhuận gộp</span><span className="font-medium">{money(profit)}</span></div>
+          {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-slate-500">Lợi nhuận gộp</span><span className="font-medium">{money(profit)}</span></div>}
           <div className="flex justify-between"><span className="text-slate-500">Người tạo</span><span>{sale.createdBy ?? "—"}</span></div>
         </div>
         <div className="card card-pad text-sm">

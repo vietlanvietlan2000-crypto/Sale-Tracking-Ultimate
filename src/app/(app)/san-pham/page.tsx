@@ -17,7 +17,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     prisma.product.findMany({ distinct: ["category"], select: { category: true }, where: { category: { not: "" } } }),
     getUser(),
   ]);
-  let rows: ProductRow[] = raw.map((p) => ({ ...p, cost: num(p.cost), price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
+  const isAdmin = user?.role === "ADMIN";
+  // Không gửi giá vốn xuống trình duyệt của nhân viên
+  let rows: ProductRow[] = raw.map((p) => ({ ...p, cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
   if (filter === "low") rows = rows.filter((p) => p.stock <= p.minStock);
   const categories = cats.map((c) => c.category).sort();
   const stockValue = rows.reduce((s, p) => s + Math.max(p.stock, 0) * p.cost, 0);
@@ -25,7 +27,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Sản phẩm & tồn kho" subtitle={`${rows.length} sản phẩm`}>
-        <ProductForm categories={categories} />
+        <ProductForm categories={categories} isAdmin={isAdmin} />
       </PageHeader>
       <form className="no-print mb-4 flex flex-wrap items-end gap-2">
         <div className="min-w-48 flex-1"><label className="label">Tìm kiếm</label><input name="q" defaultValue={q} className="input" placeholder="Tên, mã, mã vạch" /></div>
@@ -40,7 +42,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         <button className="btn">Lọc</button>
       </form>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label="Giá trị tồn kho" value={money(stockValue)} hint="Theo giá vốn" />
+        {isAdmin && <Stat label="Giá trị tồn kho" value={money(stockValue)} hint="Theo giá vốn" />}
         <Stat label="Sắp hết / hết hàng" value={String(lowCount)} tone={lowCount ? "warn" : "default"} />
         <Stat label="Số mặt hàng" value={String(rows.length)} />
       </div>
@@ -49,7 +51,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <Empty>Chưa có sản phẩm. Bấm “Thêm sản phẩm” hoặc nhập dữ liệu từ app cũ trong Cài đặt.</Empty>
         ) : (
           <table className="table">
-            <thead><tr><th>Sản phẩm</th><th>Nhóm</th><th className="num">Giá vốn</th><th className="num">Giá bán</th><th className="num">Tồn kho</th><th className="num">Giá trị tồn</th><th></th></tr></thead>
+            <thead><tr><th>Sản phẩm</th><th>Nhóm</th>{isAdmin && <th className="num">Giá vốn</th>}<th className="num">Giá bán</th><th className="num">Tồn kho</th>{isAdmin && <th className="num">Giá trị tồn</th>}<th></th></tr></thead>
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id}>
@@ -60,12 +62,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                     </div>
                   </td>
                   <td>{p.category}</td>
-                  <td className="num">{money(p.cost)}</td>
+                  {isAdmin && <td className="num">{money(p.cost)}</td>}
                   <td className="num">{money(p.price)}</td>
                   <td className={`num font-medium ${p.stock <= 0 ? "text-red-600" : p.stock <= p.minStock ? "text-amber-600" : ""}`}>{qty(p.stock)} {p.unit}</td>
-                  <td className="num">{money(Math.max(p.stock, 0) * p.cost)}</td>
+                  {isAdmin && <td className="num">{money(Math.max(p.stock, 0) * p.cost)}</td>}
                   <td className="whitespace-nowrap text-right">
-                    <span className="inline-flex gap-1"><ProductForm p={p} categories={categories} />{user?.role === "ADMIN" && <StockAdjustForm p={p} />}</span>
+                    <span className="inline-flex gap-1"><ProductForm p={p} categories={categories} isAdmin={isAdmin} />{isAdmin && <StockAdjustForm p={p} />}</span>
                   </td>
                 </tr>
               ))}

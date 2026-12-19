@@ -11,11 +11,11 @@ const items = [
   { href: "/san-pham", label: "Sản phẩm & kho", icon: "🏷️" },
   { href: "/khach-hang", label: "Khách hàng", icon: "👥" },
   { href: "/nha-cung-cap", label: "Nhà cung cấp", icon: "🏭" },
-  { href: "/bao-cao", label: "Báo cáo", icon: "📈" },
+  { href: "/bao-cao", label: "Báo cáo", icon: "📈", adminOnly: true },
   { href: "/cai-dat", label: "Cài đặt", icon: "⚙️" },
 ];
 
-export default function Nav({ shopName, userName, logout }: { shopName: string; userName: string; logout: () => Promise<void> }) {
+export default function Nav({ shopName, userName, isAdmin, logout }: { shopName: string; userName: string; isAdmin: boolean; logout: () => Promise<void> }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
@@ -38,7 +38,7 @@ export default function Nav({ shopName, userName, logout }: { shopName: string; 
           </div>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-          {items.map((i) => (
+          {items.filter((i) => isAdmin || !i.adminOnly).map((i) => (
             <Link
               key={i.href}
               href={i.href}
