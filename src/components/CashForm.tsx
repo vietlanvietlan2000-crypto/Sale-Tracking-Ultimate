@@ -5,6 +5,7 @@ import { submitCash } from "@/app/(app)/actions";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { CARRIER_PAY, CARRIER_REFUND } from "@/lib/format";
 import { useI18n } from "./I18nProvider";
+import MoneyInput from "./MoneyInput";
 
 type Opt = { id: string; name: string; code: string };
 
@@ -61,7 +62,7 @@ export default function CashForm({
       {purchaseId && <input type="hidden" name="purchaseId" value={purchaseId} />}
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("Ngày")}><input type="date" name="date" defaultValue={today} className="input" required /></Field>
-        <Field label={t("Số tiền")}><input type="number" name="amount" inputMode="decimal" min={saleId || purchaseId ? 0.01 : 1} step="any" max={maxAmount} defaultValue={defaultAmount || ""} className="input text-right" required /></Field>
+        <Field label={t("Số tiền")}><MoneyInput name="amount" min={saleId || purchaseId ? 0.01 : 1} max={maxAmount} defaultValue={defaultAmount} className="input" required /></Field>
         <Field label={t(isIn ? "Loại thu" : "Loại chi")}>
           {fixedCustomer || fixedSupplier || fixedCarrier ? (
             <><input type="hidden" name="category" value={category} /><div className="input bg-raised">{tr(category)}</div></>

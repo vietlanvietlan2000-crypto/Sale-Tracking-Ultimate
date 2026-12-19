@@ -4,13 +4,15 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState, OrderPayload } from "@/app/(app)/actions";
 import { CarrierForm, QuickPartyForm, QuickProductForm } from "./EntityForms";
 import { useI18n } from "./I18nProvider";
+import MoneyInput from "./MoneyInput";
 import { ProductThumb } from "./ProductImage";
 
 export type ProductOpt = { id: string; sku: string; barcode: string | null; name: string; unit: string; price: number; cost: number; stock: number; imageUrl: string | null };
 export type PartyOpt = { id: string; code: string; name: string; phone: string; debt: number };
 export type CarrierOpt = { id: string; name: string; code: string };
 
-type Line = { key: number; productId: string; quantity: number; price: number };
+/** price: null khi chưa gõ giá, lúc đó lấy giá đã lưu của sản phẩm (hiện mờ trong ô) */
+type Line = { key: number; productId: string; quantity: number; price: number | null };
 
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
 
@@ -54,7 +56,7 @@ export default function OrderForm({
   const carriers = useMemo(() => merge(savedCarriers, newCarriers), [savedCarriers, newCarriers]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [lines, setLines] = useState<Line[]>([]);
-  const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: string }[]>([]);
+  const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: number | null }[]>([]);
   const [query, setQuery] = useState("");
   const [showList, setShowList] = useState(false);
   const [partyId, setPartyId] = useState("");
@@ -79,10 +81,12 @@ export default function OrderForm({
     if (matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
   }, []);
 
-  const subtotal = lines.reduce((s, l) => s + l.quantity * l.price, 0);
+  const savedPrice = (l: Line) => { const p = byId.get(l.productId); return (isSale ? p?.price : p?.cost) ?? 0; };
+  const priceOf = (l: Line) => l.price ?? savedPrice(l);
+  const subtotal = lines.reduce((s, l) => s + l.quantity * priceOf(l), 0);
   const disc = isSale ? Math.min(Math.max(discount, 0), subtotal) : 0;
   const total = subtotal - disc;
-  const shippingTotal = shipments.reduce((s, x) => s + (Number(x.fee) || 0), 0);
+  const shippingTotal = shipments.reduce((s, x) => s + (x.fee ?? 0), 0);
   const paidValue = paid ?? total;
   const remaining = total - paidValue;
   const party = parties.find((p) => p.id === partyId);
@@ -98,11 +102,11 @@ export default function OrderForm({
     return parties.filter((p) => !q || norm(`${p.name} ${p.code} ${p.phone}`).includes(q)).slice(0, 20);
   }, [partyQuery, parties]);
 
-  function addProduct(p: ProductOpt) {
+  function addProduct(p: ProductOpt, price: number | null = null) {
     setLines((ls) => {
       const found = ls.find((l) => l.productId === p.id);
       if (found) return ls.map((l) => (l === found ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...ls, { key: keyRef.current++, productId: p.id, quantity: 1, price: isSale ? p.price : p.cost }];
+      return [...ls, { key: keyRef.current++, productId: p.id, quantity: 1, price }];
     });
     setQuery("");
     if (matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
@@ -128,30 +132,33 @@ export default function OrderForm({
     setShipments((xs) => {
       // Vừa tạo đối tác mới thì điền vào dòng còn trống, nếu có
       const blank = carrierId ? xs.find((x) => !x.carrierId) : undefined;
-      return blank ? xs.map((x) => (x === blank ? { ...x, carrierId } : x)) : [...xs, { key, carrierId, fee: "" }];
+      return blank ? xs.map((x) => (x === blank ? { ...x, carrierId } : x)) : [...xs, { key, carrierId, fee: null }];
     });
   }
-  const updateShipment = (key: number, patch: { carrierId?: string; fee?: string }) => setShipments((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const updateShipment = (key: number, patch: { carrierId?: string; fee?: number | null }) => setShipments((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
   function save() {
     setError("");
     if (!lines.length) return setError(t("Chưa có sản phẩm nào."));
-    const used = shipments.filter((x) => x.carrierId || Number(x.fee));
+    // Không có giá để gợi ý thì phải gõ giá; hàng tặng thì gõ số 0
+    const unpriced = lines.find((l) => l.price === null && !savedPrice(l));
+    if (unpriced) return setError(t(isSale ? "Chưa nhập đơn giá cho {name}. Hàng tặng thì gõ 0." : "Chưa nhập giá nhập cho {name}. Hàng tặng thì gõ 0.", { name: byId.get(unpriced.productId)?.name ?? "" }));
+    const used = shipments.filter((x) => x.carrierId || x.fee);
     if (used.some((x) => !x.carrierId)) return setError(tr("Hãy chọn đối tác vận chuyển."));
-    if (used.some((x) => !(Number(x.fee) > 0))) return setError(tr("Phí vận chuyển phải lớn hơn 0."));
+    if (used.some((x) => !((x.fee ?? 0) > 0))) return setError(tr("Phí vận chuyển phải lớn hơn 0."));
     start(async () => {
       const res = await submit({
         date,
         partyId,
         guestName,
-        items: lines.map(({ productId, quantity, price }) => ({ productId, quantity, price })),
+        items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, price: priceOf(l) })),
         discount: disc,
         paid: paidValue,
         method,
         dueDate,
         note,
         updateCost,
-        shipments: used.map((x) => ({ carrierId: x.carrierId, fee: Number(x.fee) })),
+        shipments: used.map((x) => ({ carrierId: x.carrierId, fee: x.fee ?? 0 })),
       });
       if (res?.error) setError(tr(res.error));
       if (res?.goto) {
@@ -232,7 +239,8 @@ export default function OrderForm({
             onCreated={({ product }) => {
               if (!product) return;
               setNewProducts((ps) => [...ps, product]);
-              addProduct(product);
+              // Giữ giá vừa gõ: giá vốn do nhân viên nhập không được lưu vào sản phẩm
+              addProduct(product, (isSale ? product.price : product.cost) || null);
             }}
           />
         </div>
@@ -259,11 +267,11 @@ export default function OrderForm({
                   <button type="button" className="icon-btn justify-self-end text-muted hover:bg-bad-soft hover:text-bad sm:order-last" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={t("Xóa {name}", { name: p.name })}><Trash2 /></button>
                   <div className="flex items-center rounded-xl border border-line">
                     <button type="button" className="icon-btn hover:bg-raised disabled:opacity-40" disabled={l.quantity <= 1} onClick={() => update(l.key, { quantity: l.quantity - 1 })} aria-label={t("Giảm số lượng")}><Minus /></button>
-                    <input type="number" inputMode="decimal" min={0} step="any" aria-label={t("Số lượng")} className="no-spin h-10 w-12 bg-transparent text-center font-medium tabular-nums outline-none" value={l.quantity} onChange={(e) => update(l.key, { quantity: Number(e.target.value) })} />
+                    <input type="number" inputMode="decimal" min={0} step="any" aria-label={t("Số lượng")} className="no-spin h-10 w-12 bg-transparent text-center font-medium tabular-nums outline-none" value={l.quantity} onFocus={(e) => e.currentTarget.select()} onChange={(e) => update(l.key, { quantity: Number(e.target.value) })} />
                     <button type="button" className="icon-btn hover:bg-raised" onClick={() => update(l.key, { quantity: l.quantity + 1 })} aria-label={t("Tăng số lượng")}><Plus /></button>
                   </div>
-                  <input type="number" inputMode="decimal" min={0} step="any" aria-label={t(isSale ? "Đơn giá" : "Giá nhập")} className="input no-spin col-span-2 text-right tabular-nums sm:col-span-1" value={l.price} onChange={(e) => update(l.key, { price: Number(e.target.value) })} />
-                  <div className="col-span-3 flex justify-between font-medium tabular-nums sm:col-span-1 sm:justify-end"><span className="text-sm font-normal text-muted sm:hidden">{t("Thành tiền")}</span>{money(l.quantity * l.price)}</div>
+                  <MoneyInput aria-label={t(isSale ? "Đơn giá" : "Giá nhập")} className="input col-span-2 sm:col-span-1" value={l.price} hint={savedPrice(l)} onChange={(price) => update(l.key, { price })} />
+                  <div className="col-span-3 flex justify-between font-medium tabular-nums sm:col-span-1 sm:justify-end"><span className="text-sm font-normal text-muted sm:hidden">{t("Thành tiền")}</span>{money(l.quantity * priceOf(l))}</div>
                 </li>
               );
             })}
@@ -328,7 +336,7 @@ export default function OrderForm({
           {isSale && (
             <label className="flex items-center justify-between gap-2">
               <span className="text-muted">{t("Chiết khấu")}</span>
-              <input type="number" inputMode="decimal" min={0} className="input no-spin max-w-36 text-right tabular-nums" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
+              <MoneyInput className="input max-w-36" value={discount} onChange={(v) => setDiscount(v ?? 0)} />
             </label>
           )}
           <div className="flex items-baseline justify-between"><span className="font-medium">{t("Cần thanh toán")}</span><span className="text-2xl font-bold tabular-nums">{money(total)}</span></div>
@@ -337,7 +345,7 @@ export default function OrderForm({
         <div className="grid grid-cols-2 gap-3">
           <label>
             <span className="label">{t(isSale ? "Khách trả" : "Đã trả NCC")}</span>
-            <input type="number" inputMode="decimal" min={0} className="input no-spin text-right tabular-nums" value={paidValue} onChange={(e) => setPaid(Number(e.target.value))} />
+            <MoneyInput className="input" value={paidValue} onChange={(v) => setPaid(v ?? 0)} />
           </label>
           <label>
             <span className="label">{t("Hình thức")}</span>
@@ -372,7 +380,7 @@ export default function OrderForm({
                 <option value="">{t("— Chọn đối tác —")}</option>
                 {carriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              <input type="number" inputMode="decimal" min={0} step="any" className="input no-spin max-w-28 text-right tabular-nums" aria-label={t("Phí vận chuyển")} placeholder={t("Phí")} value={x.fee} onChange={(e) => updateShipment(x.key, { fee: e.target.value })} />
+              <MoneyInput className="input max-w-28" aria-label={t("Phí vận chuyển")} placeholder={t("Phí")} value={x.fee} onChange={(fee) => updateShipment(x.key, { fee })} />
               <button type="button" className="icon-btn -mx-1.5 text-muted hover:bg-bad-soft hover:text-bad" onClick={() => setShipments((xs) => xs.filter((y) => y.key !== x.key))} aria-label={t("Bỏ đối tác này")}><Trash2 /></button>
             </div>
           ))}
