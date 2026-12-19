@@ -17,12 +17,15 @@ Phần mềm quản lý bán hàng chạy trên giao diện web: nhập **đơn 
 | Báo cáo | Doanh thu, giá vốn, lợi nhuận gộp, chi phí theo loại, lợi nhuận ròng, sản phẩm bán chạy |
 | Cài đặt | Thông tin cửa hàng, tài khoản nhân viên (quyền Quản trị / Nhân viên), đổi mật khẩu, nhập dữ liệu app cũ |
 
+Giao diện có tiếng Việt / tiếng Anh và chế độ sáng / tối (nút ở thanh menu), bố cục riêng cho điện thoại. Câu chữ tiếng Anh nằm ở `src/lib/en.ts`.
+
 Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sản phẩm / khách hàng / nhà cung cấp. Chỉ Quản trị được xem báo cáo và lợi nhuận, sửa giá vốn, giá bán, nợ đầu kỳ, hạn mức nợ, hủy đơn, xóa phiếu, kiểm kê kho, sửa cài đặt. Khóa tài khoản hoặc đổi quyền có hiệu lực ngay ở lượt thao tác kế tiếp.
 
 ## Cách tính
 
 - **Công nợ khách** = nợ đầu kỳ + tổng đơn bán − tiền đã thu của khách (+ tiền trả lại khách).
 - **Công nợ NCC** = nợ đầu kỳ + tổng đơn mua − tiền đã trả NCC (+ tiền NCC hoàn lại).
+- **Thanh toán của đơn**: thu tiền ngay trên đơn thì trừ đúng đơn đó; thu nợ chung ở trang khách hàng / sổ quỹ thì trừ nợ đầu kỳ trước, rồi tới đơn cũ nhất. Đơn mua với NCC tính tương tự. Đơn chỉ "Hoàn thành" khi đã trả đủ.
 - **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó.
 - **Lợi nhuận ròng** = doanh thu − giá vốn lúc bán − chi phí. Phiếu chi loại "Nhập hàng", "Trả nợ NCC", "Trả lại khách" không tính là chi phí.
 
@@ -36,19 +39,28 @@ Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sả
 1. Đăng ký tại [supabase.com](https://supabase.com) → **New project**. Chọn vùng **Southeast Asia (Singapore)** cho nhanh, ghi nhớ mật khẩu database.
 2. Bấm nút **Connect** ở đầu trang dự án, chọn tab **ORM → Prisma**. Supabase sẽ hiện sẵn hai dòng `DATABASE_URL` và `DIRECT_URL`.
 
-### 3. Tải mã nguồn và cấu hình
+### 3. Tải mã nguồn
 ```bash
 git clone https://github.com/vietlanvietlan2000-crypto/Sale-Tracking-Ultimate.git
 ```
-```bash
-cd Sale-Tracking-Ultimate
-```
-Sao chép file `.env.example` thành `.env`, mở bằng Notepad và điền:
-- `DATABASE_URL`, `DIRECT_URL`: dán từ Supabase, thay `[YOUR-PASSWORD]` bằng mật khẩu database.
+Hoặc trên GitHub bấm **Code → Download ZIP** rồi giải nén.
+
+### 4. Cài đặt và chạy (Windows)
+1. Bấm đúp **`cai-dat.bat`**. File này hỏi thông tin Supabase và mật khẩu quản trị để tạo `.env`, cài thư viện, tạo bảng, đóng gói app, rồi hỏi có tự chạy khi đăng nhập Windows không.
+2. Bấm đúp **`khoi-dong.bat`**. Cửa sổ hiện địa chỉ cho máy này và cho các máy con. Giữ cửa sổ đó mở khi dùng app.
+
+Khi có bản mới: đóng app, chạy `git pull`, rồi chạy lại `cai-dat.bat` và giữ nguyên `.env`.
+
+Chuyển sang máy chủ khác: cài như trên và nhập đúng thông tin Supabase cũ, dữ liệu và tài khoản vẫn còn nguyên.
+
+Máy chủ cần bật và không ở chế độ ngủ (Sleep) thì máy con mới dùng được.
+
+### Cài bằng tay (macOS, Linux)
+Sao chép `.env.example` thành `.env` và điền:
+- `DATABASE_URL`, `DIRECT_URL`: dán từ Supabase, thay cả cụm `[YOUR-PASSWORD]` (kể cả dấu ngoặc vuông) bằng mật khẩu database.
 - `AUTH_SECRET`: một chuỗi ngẫu nhiên dài.
 - `ADMIN_PASSWORD`: mật khẩu cho tài khoản `admin`.
 
-### 4. Tạo bảng và chạy
 ```bash
 npm run setup
 ```
@@ -58,7 +70,7 @@ npm start
 Mở trình duyệt vào **http://localhost:3000**, đăng nhập `admin` với mật khẩu đã đặt.
 
 ### Dùng từ điện thoại hoặc máy khác trong cùng Wi-Fi
-Khi `npm start` đang chạy trên máy tính, mở `http://<địa chỉ IP máy tính>:3000` trên điện thoại (xem IP bằng lệnh `ipconfig` trên Windows). Có thể "Thêm vào màn hình chính" để dùng như app.
+Khi app đang chạy trên máy chủ, mở địa chỉ "Trên máy con" mà `khoi-dong.bat` hiện ra (dạng `http://<địa chỉ IP máy chủ>:3000`). Nên đặt IP cố định cho máy chủ trên router để địa chỉ không đổi. Có thể "Thêm vào màn hình chính" để dùng như app.
 
 ### Muốn truy cập từ mọi nơi (không cần bật máy tính)
 Đưa mã nguồn lên [Vercel](https://vercel.com) (miễn phí): Import repo GitHub này, thêm các biến trong `.env` vào **Environment Variables** (đặt `COOKIE_SECURE=true`), bấm Deploy. Database vẫn là Supabase nên dữ liệu không đổi.

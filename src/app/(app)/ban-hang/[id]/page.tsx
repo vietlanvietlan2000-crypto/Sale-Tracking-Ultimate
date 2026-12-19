@@ -1,96 +1,96 @@
+import { ArrowLeft, HandCoins, Plus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
-import { dateVN, methodLabel, money, num, qty } from "@/lib/format";
-import { getSettings } from "@/lib/services";
+import { dateVN, isoDay, num } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
+import { getSettings, salePayments, remainingOf, sumPaid } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
+import CashForm from "@/components/CashForm";
+import PaymentHistory from "@/components/PaymentHistory";
 import PrintButton from "@/components/PrintButton";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { cancelSaleAction } from "../../actions";
 
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { t, money, qty } = await getI18n();
   const { id } = await params;
-  const [sale, settings, user] = await Promise.all([
-    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, cashEntries: { orderBy: { date: "asc" } } } }),
+  const [sale, settings, user, allPayments] = await Promise.all([
+    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } } } }),
     getSettings(),
     getUser(),
+    salePayments([id]),
   ]);
   if (!sale) notFound();
-  const paid = sale.cashEntries.filter((c) => c.type === "IN").reduce((s, c) => s + num(c.amount), 0);
+  const payments = allPayments.get(id) ?? [];
+  const paid = sumPaid(payments);
+  const remaining = sale.status === "COMPLETED" ? remainingOf(sale.total, payments) : 0;
   const profit = sale.items.reduce((s, i) => s + num(i.quantity) * (num(i.price) - num(i.cost)), 0) - num(sale.discount);
   return (
     <>
-      <PageHeader title={`Đơn bán ${sale.code}`}>
-        <Link href="/ban-hang" className="btn">← Danh sách</Link>
-        <Link href="/ban-hang/moi" className="btn">+ Đơn mới</Link>
+      <PageHeader title={sale.code}>
+        <Link href="/ban-hang" className="btn"><ArrowLeft />{t("Danh sách")}</Link>
+        <Link href="/ban-hang/moi" className="btn"><Plus />{t("Đơn mới")}</Link>
         <PrintButton />
+        {sale.customer && remaining > 0 && (
+          <CashForm key={remaining} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={{ id: sale.customer.id, name: sale.customer.name, code: sale.customer.code }} saleId={sale.id} maxAmount={remaining} defaultCategory="Thu nợ khách" defaultAmount={remaining} trigger={<><HandCoins />{t("Thu tiền")}</>} triggerClass="btn btn-primary" />
+        )}
         {user?.role === "ADMIN" && sale.status === "COMPLETED" && (
-          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm="Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu của đơn sẽ bị xóa.">Hủy đơn</ActionButton>
+          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu của đơn sẽ bị xóa.")}>{t("Hủy đơn")}</ActionButton>
         )}
       </PageHeader>
 
-      <div className="card print-area mx-auto max-w-3xl p-6 sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+      <div className="card print-area mx-auto max-w-3xl p-5 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div>
-            <div className="text-lg font-bold">{settings.shopName}</div>
-            {settings.shopAddress && <div className="text-sm text-slate-600">{settings.shopAddress}</div>}
-            {settings.shopPhone && <div className="text-sm text-slate-600">ĐT: {settings.shopPhone}</div>}
+            <div className="font-display text-xl font-bold">{settings.shopName}</div>
+            {settings.shopAddress && <div className="text-sm text-muted">{settings.shopAddress}</div>}
+            {settings.shopPhone && <div className="text-sm text-muted">{t("ĐT")}: {settings.shopPhone}</div>}
           </div>
-          <div className="text-right">
-            <div className="text-lg font-bold uppercase">Hóa đơn bán hàng</div>
-            <div className="text-sm">Số: {sale.code}</div>
-            <div className="text-sm">Ngày: {dateVN(sale.date)}</div>
-            <div className="no-print mt-1"><StatusBadge status={sale.status} /></div>
+          <div className="sm:text-right">
+            <div className="font-display text-xl font-bold">{t("Hóa đơn bán hàng")}</div>
+            <div className="text-sm">{t("Số")}: {sale.code}</div>
+            <div className="text-sm">{t("Ngày")}: {dateVN(sale.date)}</div>
+            <div className="no-print mt-1"><StatusBadge status={sale.status} remaining={remaining} /></div>
           </div>
         </div>
         <div className="py-3 text-sm">
-          <div>Khách hàng: <b>{sale.customer?.name ?? (sale.guestName || "Khách lẻ")}</b></div>
-          {sale.customer?.phone && <div>Điện thoại: {sale.customer.phone}</div>}
-          {sale.customer?.address && <div>Địa chỉ: {sale.customer.address}</div>}
+          <div>{t("Khách hàng")}: <b>{sale.customer?.name ?? (sale.guestName || t("Khách lẻ"))}</b></div>
+          {sale.customer?.phone && <div>{t("Điện thoại")}: {sale.customer.phone}</div>}
+          {sale.customer?.address && <div>{t("Địa chỉ")}: {sale.customer.address}</div>}
         </div>
-        <table className="table">
-          <thead><tr><th>#</th><th>Sản phẩm</th><th className="num">SL</th><th className="num">Đơn giá</th><th className="num">Thành tiền</th></tr></thead>
+        <div className="-mx-4"><table className="table stack table-hover">
+          <thead><tr><th>#</th><th>{t("Sản phẩm")}</th><th className="num">{t("SL")}</th><th className="num">{t("Đơn giá")}</th><th className="num">{t("Thành tiền")}</th></tr></thead>
           <tbody>
             {sale.items.map((i, idx) => (
               <tr key={i.id}>
-                <td>{idx + 1}</td>
-                <td>{i.product.name}</td>
-                <td className="num">{qty(i.quantity)} {i.product.unit}</td>
-                <td className="num">{money(i.price)}</td>
-                <td className="num">{money(num(i.quantity) * num(i.price))}</td>
+                <td className="hide-sm">{idx + 1}</td>
+                <td className="wide font-medium">{i.product.name}</td>
+                <td className="num" data-label={t("SL")}>{qty(i.quantity)} {i.product.unit}</td>
+                <td className="num" data-label={t("Đơn giá")}>{money(i.price)}</td>
+                <td className="num font-medium" data-label={t("Thành tiền")}>{money(num(i.quantity) * num(i.price))}</td>
               </tr>
             ))}
           </tbody>
-        </table>
-        <div className="ml-auto mt-3 max-w-xs space-y-1 text-sm">
-          <div className="flex justify-between"><span>Tổng tiền hàng</span><span>{money(sale.subtotal)}</span></div>
-          {num(sale.discount) > 0 && <div className="flex justify-between"><span>Chiết khấu</span><span>−{money(sale.discount)}</span></div>}
-          <div className="flex justify-between text-base font-bold"><span>Tổng cộng</span><span>{money(sale.total)}</span></div>
-          <div className="flex justify-between"><span>Đã thanh toán</span><span>{money(paid)}</span></div>
-          {num(sale.total) - paid > 0 && <div className="flex justify-between font-semibold text-red-600"><span>Còn nợ</span><span>{money(num(sale.total) - paid)}</span></div>}
-          {sale.dueDate && <div className="flex justify-between"><span>Hạn thanh toán</span><span>{dateVN(sale.dueDate)}</span></div>}
+        </table></div>
+        <div className="ml-auto mt-3 space-y-2 text-sm sm:max-w-xs">
+          <div className="flex justify-between"><span>{t("Tổng tiền hàng")}</span><span>{money(sale.subtotal)}</span></div>
+          {num(sale.discount) > 0 && <div className="flex justify-between"><span>{t("Chiết khấu")}</span><span>−{money(sale.discount)}</span></div>}
+          <div className="flex justify-between font-display text-lg font-bold"><span>{t("Tổng cộng")}</span><span>{money(sale.total)}</span></div>
+          <div className="flex justify-between"><span>{t("Đã thanh toán")}</span><span>{money(paid)}</span></div>
+          {sale.status === "COMPLETED" && <div className={`flex justify-between font-semibold ${remaining > 0 ? "text-bad" : "text-good"}`}><span>{t("Còn nợ")}</span><span>{money(remaining)}</span></div>}
+          {sale.dueDate && <div className="flex justify-between"><span>{t("Hạn thanh toán")}</span><span>{dateVN(sale.dueDate)}</span></div>}
         </div>
-        {sale.note && <p className="mt-3 text-sm">Ghi chú: {sale.note}</p>}
-        <p className="mt-6 text-center text-sm italic text-slate-600">{settings.invoiceFooter}</p>
+        <PaymentHistory payments={payments} />
+        {sale.note && <p className="mt-3 text-sm">{t("Ghi chú")}: {sale.note}</p>}
+        <p className="mt-6 text-center text-sm italic text-muted">{settings.invoiceFooter}</p>
       </div>
 
-      <div className="no-print mx-auto mt-4 grid max-w-3xl gap-4 sm:grid-cols-2">
-        <div className="card card-pad text-sm">
-          <div className="mb-2 font-semibold">Thông tin nội bộ</div>
-          {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-slate-500">Lợi nhuận gộp</span><span className="font-medium">{money(profit)}</span></div>}
-          <div className="flex justify-between"><span className="text-slate-500">Người tạo</span><span>{sale.createdBy ?? "—"}</span></div>
-        </div>
-        <div className="card card-pad text-sm">
-          <div className="mb-2 font-semibold">Phiếu thu của đơn</div>
-          {sale.cashEntries.length === 0 && <div className="text-slate-500">Chưa có.</div>}
-          {sale.cashEntries.map((c) => (
-            <div key={c.id} className="flex justify-between"><span>{c.code} · {methodLabel[c.method]}</span><span>{money(c.amount)}</span></div>
-          ))}
-          {sale.customer && num(sale.total) - paid > 0 && (
-            <Link href={`/khach-hang/${sale.customer.id}`} className="mt-2 inline-block text-brand-600 hover:underline">Thu nợ khách này →</Link>
-          )}
-        </div>
+      <div className="no-print card card-pad mx-auto mt-4 max-w-3xl text-sm">
+          <div className="card-title mb-2">{t("Thông tin nội bộ")}</div>
+          {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận gộp")}</span><span className="font-medium">{money(profit)}</span></div>}
+          <div className="flex justify-between"><span className="text-muted">{t("Người tạo")}</span><span>{sale.createdBy ?? "—"}</span></div>
       </div>
     </>
   );

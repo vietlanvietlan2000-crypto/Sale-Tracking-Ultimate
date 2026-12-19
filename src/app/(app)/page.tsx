@@ -1,14 +1,17 @@
+import { PackagePlus, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { dateVN, dayRange, isoDay, money, num, qty, shortMoney } from "@/lib/format";
+import { dateVN, dayRange, isoDay, num } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
 import { dailyRevenue, profitSummary } from "@/lib/reports";
 import { customerDebts, supplierDebts } from "@/lib/services";
 import BarChart from "@/components/BarChart";
-import { PageHeader, Stat } from "@/components/ui";
+import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function Dashboard() {
   const isAdmin = (await requireUser()).role === "ADMIN";
+  const { t, money, qty, shortMoney } = await getI18n();
   const today = isoDay();
   const start = isoDay(new Date(Date.now() - 13 * 86400000));
   const monthStart = today.slice(0, 8) + "01";
@@ -32,53 +35,85 @@ export default async function Dashboard() {
     const v = byDay.get(day)?.revenue ?? 0;
     return { label: day.slice(8) + "/" + day.slice(5, 7), value: v, title: `${dateVN(day)}: ${money(v)}` };
   });
+  const yesterday = chart[12].value;
+  const change = yesterday > 0 ? Math.round(((todaySum.revenue - yesterday) / yesterday) * 100) : null;
 
   return (
     <>
-      <PageHeader title="Tổng quan" subtitle={`Hôm nay ${dateVN(new Date())}`}>
-        <Link href="/ban-hang/moi" className="btn btn-primary">+ Đơn bán</Link>
-        <Link href="/mua-hang/moi" className="btn">+ Đơn mua</Link>
-        <Link href="/so-quy" className="btn">Sổ quỹ</Link>
+      <PageHeader title={t("Tổng quan")} subtitle={t("Hôm nay {date}", { date: dateVN(new Date()) })}>
+        <Link href="/ban-hang/moi" className="btn btn-primary"><Plus />{t("Đơn bán")}</Link>
+        <Link href="/mua-hang/moi" className="btn"><PackagePlus />{t("Đơn mua")}</Link>
+        <Link href="/so-quy" className="btn max-sm:hidden"><Wallet />{t("Sổ quỹ")}</Link>
       </PageHeader>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Doanh thu hôm nay" value={money(todaySum.revenue)} hint={`${todaySum.orders} đơn${isAdmin ? ` · LN gộp ${shortMoney(todaySum.grossProfit)}` : ""}`} />
-        <Stat label="Doanh thu tháng này" value={money(monthSum.revenue)} hint={`${monthSum.orders} đơn`} />
-        {isAdmin && <Stat label="Lợi nhuận tháng" value={money(monthSum.netProfit)} tone={monthSum.netProfit >= 0 ? "good" : "bad"} hint="Sau giá vốn & chi phí" />}
-        <Stat label="Tiền mặt / Ngân hàng" value={shortMoney(bal("CASH")) + " / " + shortMoney(bal("BANK"))} hint={`Tổng quỹ ${money(bal("CASH") + bal("BANK"))}`} />
-        <Stat label="Khách nợ mình" value={money(receivable)} tone={receivable ? "warn" : "default"} />
-        <Stat label="Mình nợ NCC" value={money(payable)} tone={payable ? "warn" : "default"} />
-      </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        <div className="card card-pad lg:col-span-2">
-          <div className="mb-3 font-semibold">Doanh thu 14 ngày gần nhất</div>
-          <BarChart data={chart} />
+
+      <section className="grid grid-cols-1 gap-6 rounded-3xl bg-side p-5 text-white sm:p-7 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] lg:gap-10 dark:border dark:border-line">
+        <div className="flex flex-col justify-between gap-5">
+          <div>
+            <div className="text-sm text-white/70">{t("Doanh thu hôm nay")}</div>
+            <div className="mt-2 font-display text-4xl font-bold tracking-tight tabular-nums">{money(todaySum.revenue)}</div>
+            <div className="mt-2 flex items-center gap-1.5 text-sm text-white/70">
+              {change === null ? t("{n} đơn", { n: todaySum.orders }) : (
+                <>
+                  {change >= 0 ? <TrendingUp className="size-4 text-accent" /> : <TrendingDown className="size-4" />}
+                  {t("{n}% so với hôm qua", { n: (change > 0 ? "+" : "") + change })}
+                </>
+              )}
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-4 border-t border-white/15 pt-4 text-sm">
+            <div><dt className="text-white/70">{t("Số đơn")}</dt><dd className="mt-0.5 font-display text-lg font-semibold">{todaySum.orders}</dd></div>
+            {isAdmin && <div><dt className="text-white/70">{t("Lợi nhuận gộp")}</dt><dd className="mt-0.5 font-display text-lg font-semibold">{shortMoney(todaySum.grossProfit)}</dd></div>}
+          </dl>
         </div>
-        <div className="card card-pad">
-          <div className="mb-3 flex items-center justify-between font-semibold">Sắp hết hàng <Link href="/san-pham?filter=low" className="text-xs font-normal text-brand-600">Xem tất cả</Link></div>
-          {low.length === 0 ? <p className="text-sm text-slate-500">Kho đang ổn.</p> : (
-            <ul className="space-y-1.5 text-sm">
-              {low.map((p) => (
-                <li key={p.id} className="flex justify-between gap-2"><span className="truncate">{p.name}</span><span className={num(p.stock) <= 0 ? "text-red-600" : "text-amber-600"}>{qty(p.stock)} {p.unit}</span></li>
+        <div>
+          <div className="mb-4 text-sm text-white/70">{t("Doanh thu 14 ngày gần nhất")}</div>
+          <BarChart data={chart} onNavy />
+        </div>
+      </section>
+
+      <div className="stats mt-4 xl:grid-cols-4">
+        <Stat label={t("Doanh thu tháng này")} value={money(monthSum.revenue)} hint={t("{n} đơn", { n: monthSum.orders })} />
+        {isAdmin && <Stat label={t("Lợi nhuận tháng")} value={money(monthSum.netProfit)} tone={monthSum.netProfit >= 0 ? "good" : "bad"} hint={t("Sau giá vốn & chi phí")} />}
+        <Stat label={t("Khách nợ mình")} value={money(receivable)} tone={receivable ? "warn" : "default"} href="/khach-hang?filter=debt" />
+        <Stat label={t("Mình nợ NCC")} value={money(payable)} tone={payable ? "warn" : "default"} href="/nha-cung-cap?filter=debt" />
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="card lg:col-span-2">
+          <div className="flex items-center justify-between border-b border-line px-4 py-4 sm:px-5"><h2 className="card-title">{t("Đơn bán gần đây")}</h2><Link href="/ban-hang" className="link text-sm">{t("Xem tất cả")}</Link></div>
+          {recent.length === 0 ? <Empty>{t("Chưa có đơn bán nào.")} <Link href="/ban-hang/moi" className="link">{t("Tạo đơn đầu tiên")}</Link></Empty> : (
+            <ul className="divide-y divide-line">
+              {recent.map((s) => (
+                <li key={s.id}>
+                  <Link href={`/ban-hang/${s.id}`} className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-raised/60 sm:px-5">
+                    <span className="min-w-0"><span className="block truncate text-sm font-medium">{s.customer?.name ?? (s.guestName || t("Khách lẻ"))}</span><span className="text-xs text-muted">{s.code}, {dateVN(s.date)}</span></span>
+                    <span className="shrink-0 font-display font-semibold tabular-nums">{money(s.total)}</span>
+                  </Link>
+                </li>
               ))}
             </ul>
           )}
         </div>
-      </div>
-      <div className="card mt-4 overflow-x-auto">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 font-semibold">Đơn bán gần đây <Link href="/ban-hang" className="text-xs font-normal text-brand-600">Xem tất cả</Link></div>
-        <table className="table">
-          <tbody>
-            {recent.length === 0 && <tr><td className="py-8 text-center text-slate-500">Chưa có đơn bán nào. <Link href="/ban-hang/moi" className="text-brand-600">Tạo đơn đầu tiên →</Link></td></tr>}
-            {recent.map((s) => (
-              <tr key={s.id}>
-                <td><Link href={`/ban-hang/${s.id}`} className="font-medium text-brand-600 hover:underline">{s.code}</Link></td>
-                <td>{dateVN(s.date)}</td>
-                <td>{s.customer?.name ?? (s.guestName || "Khách lẻ")}</td>
-                <td className="num font-medium">{money(s.total)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="space-y-4">
+          <div className="card card-pad">
+            <h2 className="card-title mb-3">{t("Quỹ tiền")}</h2>
+            <dl className="space-y-2.5 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-muted">{t("Tiền mặt")}</dt><dd className="font-medium tabular-nums">{money(bal("CASH"))}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">{t("Ngân hàng")}</dt><dd className="font-medium tabular-nums">{money(bal("BANK"))}</dd></div>
+              <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2.5"><dt className="font-medium">{t("Tổng quỹ")}</dt><dd className="font-display text-lg font-semibold tabular-nums">{money(bal("CASH") + bal("BANK"))}</dd></div>
+            </dl>
+          </div>
+          <div className="card card-pad">
+            <div className="mb-3 flex items-center justify-between"><h2 className="card-title">{t("Sắp hết hàng")}</h2><Link href="/san-pham?filter=low" className="link text-sm">{t("Xem tất cả")}</Link></div>
+            {low.length === 0 ? <p className="text-sm text-muted">{t("Kho đang ổn.")}</p> : (
+              <ul className="space-y-2.5 text-sm">
+                {low.map((p) => (
+                  <li key={p.id} className="flex justify-between gap-3"><span className="truncate">{p.name}</span><span className={`shrink-0 font-medium tabular-nums ${num(p.stock) <= 0 ? "text-bad" : "text-warn"}`}>{qty(p.stock)} {p.unit}</span></li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
     </>
   );

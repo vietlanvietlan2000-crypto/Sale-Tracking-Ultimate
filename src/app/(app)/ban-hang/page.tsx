@@ -1,14 +1,17 @@
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { dateVN, dayRange, money, num } from "@/lib/format";
+import { dateVN, dayRange, num } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
 import { rangeParams } from "@/lib/options";
-import { salePaidMap } from "@/lib/services";
+import { salePayments, remainingOf, sumPaid } from "@/lib/services";
 import { DateFilter, Empty, PageHeader, Pager, PayBadge, Stat, StatusBadge } from "@/components/ui";
 
 const PER = 50;
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { t, money } = await getI18n();
   const sp = await searchParams;
   const { from, to, q, page, one } = rangeParams(sp);
   const status = one("status");
@@ -22,51 +25,52 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     prisma.sale.count({ where }),
     prisma.sale.aggregate({ where: { ...where, status: "COMPLETED" }, _sum: { total: true, discount: true } }),
   ]);
-  const paid = await salePaidMap(rows.map((r) => r.id));
+  const payments = await salePayments(rows.map((r) => r.id));
+  const paid = new Map(rows.map((r) => [r.id, sumPaid(payments.get(r.id))]));
   return (
     <>
-      <PageHeader title="Đơn bán hàng" subtitle={`${count} đơn`}>
-        <Link href="/ban-hang/moi" className="btn btn-primary">+ Tạo đơn bán</Link>
+      <PageHeader title={t("Đơn bán hàng")} subtitle={t("{n} đơn", { n: count })}>
+        <Link href="/ban-hang/moi" className="btn btn-primary"><Plus />{t("Tạo đơn bán")}</Link>
       </PageHeader>
       <DateFilter
         from={from}
         to={to}
         q={q}
-        placeholder="Mã đơn, tên hoặc SĐT khách"
+        placeholder={t("Mã đơn, tên hoặc SĐT khách")}
         extra={
           <div>
-            <label className="label">Trạng thái</label>
+            <label className="label">{t("Trạng thái")}</label>
             <select name="status" defaultValue={status} className="input">
-              <option value="">Hoàn thành</option>
-              <option value="CANCELLED">Đã hủy</option>
-              <option value="all">Tất cả</option>
+              <option value="">{t("Đơn hiệu lực")}</option>
+              <option value="CANCELLED">{t("Đã hủy")}</option>
+              <option value="all">{t("Tất cả")}</option>
             </select>
           </div>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label="Doanh thu" value={money(agg._sum.total)} />
-        <Stat label="Chiết khấu" value={money(agg._sum.discount)} />
-        <Stat label="Số đơn" value={String(count)} />
+      <div className="stats lg:grid-cols-3">
+        <Stat label={t("Doanh thu")} value={money(agg._sum.total)} />
+        <Stat label={t("Chiết khấu")} value={money(agg._sum.discount)} />
+        <Stat label={t("Số đơn")} value={String(count)} />
       </div>
       <div className="card overflow-x-auto">
         {rows.length === 0 ? (
-          <Empty>Chưa có đơn bán nào trong khoảng thời gian này.</Empty>
+          <Empty>{t("Chưa có đơn bán nào trong khoảng thời gian này.")}</Empty>
         ) : (
-          <table className="table">
+          <table className="table stack table-hover">
             <thead>
-              <tr><th>Mã đơn</th><th>Ngày</th><th>Khách hàng</th><th className="num">Tổng tiền</th><th className="num">Đã thu</th><th>Thanh toán</th><th>Trạng thái</th></tr>
+              <tr><th>{t("Mã đơn")}</th><th>{t("Ngày")}</th><th>{t("Khách hàng")}</th><th className="num">{t("Tổng tiền")}</th><th className="num">{t("Đã thu")}</th><th>{t("Thanh toán")}</th><th>{t("Trạng thái")}</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50">
-                  <td><Link href={`/ban-hang/${r.id}`} className="font-medium text-brand-600 hover:underline">{r.code}</Link></td>
-                  <td>{dateVN(r.date)}</td>
-                  <td>{r.customer?.name ?? (r.guestName || <span className="text-slate-400">Khách lẻ</span>)}</td>
-                  <td className="num font-medium">{money(r.total)}</td>
-                  <td className="num">{money(paid.get(r.id) ?? 0)}</td>
-                  <td>{r.status === "COMPLETED" && <PayBadge total={num(r.total)} paid={paid.get(r.id) ?? 0} />}</td>
-                  <td><StatusBadge status={r.status} /></td>
+                <tr key={r.id}>
+                  <td data-label={t("Mã đơn")} className="whitespace-nowrap max-sm:order-1"><Link href={`/ban-hang/${r.id}`} className="link">{r.code}</Link></td>
+                  <td data-label={t("Ngày")} className="max-sm:order-5">{dateVN(r.date)}</td>
+                  <td className="max-sm:order-3" data-label={t("Khách hàng")}>{r.customer?.name ?? (r.guestName || <span className="text-muted">{t("Khách lẻ")}</span>)}</td>
+                  <td className="num font-medium max-sm:order-2" data-label={t("Tổng tiền")}>{money(r.total)}</td>
+                  <td className="num max-sm:order-6" data-label={t("Đã thu")}>{money(paid.get(r.id) ?? 0)}</td>
+                  <td className="hide-sm">{r.status === "COMPLETED" && <PayBadge total={num(r.total)} paid={paid.get(r.id) ?? 0} />}</td>
+                  <td className="max-sm:order-4 max-sm:self-center"><StatusBadge status={r.status} remaining={remainingOf(r.total, payments.get(r.id))} /></td>
                 </tr>
               ))}
             </tbody>

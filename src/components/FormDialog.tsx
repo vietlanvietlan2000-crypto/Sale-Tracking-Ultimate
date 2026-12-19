@@ -1,5 +1,7 @@
 "use client";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "./I18nProvider";
 import { useFormAction } from "./useFormAction";
 import type { ActionState } from "@/app/(app)/actions";
 
@@ -9,7 +11,7 @@ export default function FormDialog({
   title,
   action,
   children,
-  submitLabel = "Lưu",
+  submitLabel,
   triggerClass = "btn btn-primary",
 }: {
   trigger: React.ReactNode;
@@ -19,6 +21,7 @@ export default function FormDialog({
   submitLabel?: string;
   triggerClass?: string;
 }) {
+  const { t, tr } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const [key, setKey] = useState(0);
   const { state, onSubmit, pending } = useFormAction(action);
@@ -30,17 +33,17 @@ export default function FormDialog({
       <button type="button" className={triggerClass} onClick={() => { setKey((k) => k + 1); ref.current?.showModal(); }}>
         {trigger}
       </button>
-      <dialog ref={ref} className="m-auto w-[min(560px,calc(100vw-2rem))] rounded-xl p-0 shadow-xl backdrop:bg-black/40">
-        <form key={key} method="post" onSubmit={onSubmit} className="space-y-3 p-5">
+      <dialog ref={ref} className="sheet">
+        <form key={key} method="post" onSubmit={onSubmit} className="space-y-4 whitespace-normal p-5 text-left">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold">{title}</h2>
-            <button type="button" className="text-xl text-slate-400 hover:text-slate-600" onClick={() => ref.current?.close()} aria-label="Đóng">×</button>
+            <h2 className="font-display text-lg font-semibold">{title}</h2>
+            <button type="button" className="icon-btn -mr-2 text-muted hover:bg-raised" onClick={() => ref.current?.close()} aria-label={t("Đóng")}><X /></button>
           </div>
           {children}
-          {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className="btn" onClick={() => ref.current?.close()}>Hủy</button>
-            <button className="btn btn-primary" disabled={pending}>{pending ? "Đang lưu…" : submitLabel}</button>
+          {state?.error && <p role="alert" className="rounded-xl bg-bad-soft px-3 py-2 text-sm text-bad">{tr(state.error)}</p>}
+          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
+            <button type="button" className="btn" onClick={() => ref.current?.close()}>{t("Hủy bỏ")}</button>
+            <button className="btn btn-primary" disabled={pending}>{pending ? t("Đang lưu…") : submitLabel ?? t("Lưu")}</button>
           </div>
         </form>
       </dialog>
@@ -50,9 +53,9 @@ export default function FormDialog({
 
 export function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className={className}>
-      <label className="label">{label}</label>
+    <label className={`block ${className}`}>
+      <span className="label">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }

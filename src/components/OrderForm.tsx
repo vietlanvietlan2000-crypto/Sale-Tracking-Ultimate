@@ -1,13 +1,14 @@
 "use client";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { Minus, Plus, ScanBarcode, Search, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState, OrderPayload } from "@/app/(app)/actions";
+import { useI18n } from "./I18nProvider";
 
 export type ProductOpt = { id: string; sku: string; barcode: string | null; name: string; unit: string; price: number; cost: number; stock: number };
 export type PartyOpt = { id: string; code: string; name: string; phone: string; debt: number };
 
 type Line = { key: number; productId: string; quantity: number; price: number };
 
-const fmt = (v: number) => new Intl.NumberFormat("vi-VN").format(Math.round(v));
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
 
 export default function OrderForm({
@@ -23,6 +24,7 @@ export default function OrderForm({
   today: string;
   submit: (p: OrderPayload) => Promise<ActionState>;
 }) {
+  const { t, tr, money } = useI18n();
   const isSale = mode === "sale";
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [lines, setLines] = useState<Line[]>([]);
@@ -42,6 +44,11 @@ export default function OrderForm({
   const [pending, start] = useTransition();
   const keyRef = useRef(1);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  // Trên máy tính, để sẵn con trỏ ở ô tìm kiếm cho máy quét; trên điện thoại thì không, tránh bật bàn phím
+  useEffect(() => {
+    if (matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
+  }, []);
 
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.price, 0);
   const disc = isSale ? Math.min(Math.max(discount, 0), subtotal) : 0;
@@ -69,7 +76,7 @@ export default function OrderForm({
     });
     setQuery("");
     setShowList(false);
-    searchRef.current?.focus();
+    if (matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
   }
 
   function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -88,7 +95,7 @@ export default function OrderForm({
 
   function save() {
     setError("");
-    if (!lines.length) return setError("Chưa có sản phẩm nào.");
+    if (!lines.length) return setError(t("Chưa có sản phẩm nào."));
     start(async () => {
       const res = await submit({
         date,
@@ -102,165 +109,182 @@ export default function OrderForm({
         note,
         updateCost,
       });
-      if (res?.error) setError(res.error);
+      if (res?.error) setError(tr(res.error));
     });
   }
 
+  const saveButton = (
+    <button type="button" className="btn btn-primary min-h-12 flex-1 text-base sm:min-h-12 lg:w-full" disabled={pending} onClick={save}>
+      {pending ? t("Đang lưu…") : t(isSale ? "Lưu đơn bán" : "Lưu đơn mua")}
+    </button>
+  );
+  const popup = "absolute inset-x-0 top-full z-20 mt-2 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-xl";
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-      <div className="card">
-        <div className="relative border-b border-slate-100 p-3">
-          <input
-            ref={searchRef}
-            className="input"
-            placeholder="🔍 Tìm sản phẩm theo tên, mã, hoặc quét mã vạch rồi Enter…"
-            value={query}
-            onChange={(e) => { setQuery(e.target.value); setShowList(true); }}
-            onFocus={() => setShowList(true)}
-            onBlur={() => setTimeout(() => setShowList(false), 150)}
-            onKeyDown={onSearchKey}
-            autoFocus
-          />
-          {showList && (
-            <div className="absolute inset-x-3 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-              {results.length === 0 && <div className="p-3 text-sm text-slate-500">Không tìm thấy sản phẩm.</div>}
-              {results.map((p) => (
-                <button
-                  type="button"
-                  key={p.id}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => addProduct(p)}
-                  className="flex w-full items-center justify-between gap-3 border-b border-slate-50 px-3 py-2 text-left text-sm hover:bg-brand-50"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{p.name}</span>
-                    <span className="text-xs text-slate-500">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""}</span>
-                  </span>
-                  <span className="shrink-0 text-right text-xs">
-                    <span className="block font-medium">{fmt(isSale ? p.price : p.cost)} ₫</span>
-                    <span className={p.stock <= 0 ? "text-red-600" : "text-slate-500"}>Tồn: {p.stock} {p.unit}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+    <div className="grid grid-cols-1 gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
+      <div className="card self-start">
+        <div className="border-b border-line p-3 sm:p-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
+            <input
+              ref={searchRef}
+              className="input min-h-12 px-11 sm:min-h-12"
+              placeholder={t("Tìm hoặc quét sản phẩm")}
+              aria-label={t("Tìm hoặc quét sản phẩm")}
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setShowList(true); }}
+              onFocus={() => setShowList(true)}
+              onBlur={() => setTimeout(() => setShowList(false), 150)}
+              onKeyDown={onSearchKey}
+            />
+            <ScanBarcode className="pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
+            {showList && (
+              <div className={`${popup} max-h-80`}>
+                {results.length === 0 && <div className="p-4 text-sm text-muted">{t("Không tìm thấy sản phẩm.")}</div>}
+                {results.map((p) => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => addProduct(p)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-line px-4 py-3 text-left text-sm last:border-0 hover:bg-raised"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{p.name}</span>
+                      <span className="text-xs text-muted">{p.sku}{p.barcode ? `, ${p.barcode}` : ""}</span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block font-medium tabular-nums">{money(isSale ? p.price : p.cost)}</span>
+                      <span className={`text-xs ${p.stock <= 0 ? "text-bad" : "text-muted"}`}>{t("Tồn {n}", { n: `${p.stock} ${p.unit}` })}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Sản phẩm</th>
-                <th className="num w-28">Số lượng</th>
-                <th className="num w-36">{isSale ? "Đơn giá" : "Giá nhập"}</th>
-                <th className="num">Thành tiền</th>
-                <th className="w-8"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.length === 0 && (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-500">Tìm và chọn sản phẩm ở ô phía trên.</td></tr>
-              )}
-              {lines.map((l) => {
-                const p = byId.get(l.productId)!;
-                const low = isSale && l.quantity > p.stock;
-                return (
-                  <tr key={l.key}>
-                    <td>
-                      <div className="font-medium">{p.name}</div>
-                      <div className={`text-xs ${low ? "text-red-600" : "text-slate-500"}`}>{p.sku} · Tồn {p.stock} {p.unit}{low ? " — không đủ hàng" : ""}</div>
-                    </td>
-                    <td><input type="number" min={0} step="any" className="input text-right" value={l.quantity} onChange={(e) => update(l.key, { quantity: Number(e.target.value) })} /></td>
-                    <td><input type="number" min={0} step="any" className="input text-right" value={l.price} onChange={(e) => update(l.key, { price: Number(e.target.value) })} /></td>
-                    <td className="num font-medium">{fmt(l.quantity * l.price)}</td>
-                    <td><button type="button" className="text-lg text-slate-400 hover:text-red-600" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label="Xóa dòng">×</button></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+
+        {lines.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center text-sm text-muted">
+            <ScanBarcode className="size-9 opacity-60" strokeWidth={1.5} />
+            {t("Chọn sản phẩm ở ô tìm kiếm để thêm vào đơn.")}
+          </div>
+        ) : (
+          <ul className="divide-y divide-line">
+            {lines.map((l) => {
+              const p = byId.get(l.productId)!;
+              const low = isSale && l.quantity > p.stock;
+              return (
+                <li key={l.key} className="rise grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto_8.5rem_8rem_auto]">
+                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                    <div className="font-medium">{p.name}</div>
+                    <div className={`text-xs ${low ? "text-bad" : "text-muted"}`}>{p.sku}, {t("Tồn {n}", { n: `${p.stock} ${p.unit}` })}{low ? ` (${t("không đủ hàng")})` : ""}</div>
+                  </div>
+                  <button type="button" className="icon-btn justify-self-end text-muted hover:bg-bad-soft hover:text-bad sm:order-last" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={t("Xóa {name}", { name: p.name })}><Trash2 /></button>
+                  <div className="flex items-center rounded-xl border border-line">
+                    <button type="button" className="icon-btn hover:bg-raised disabled:opacity-40" disabled={l.quantity <= 1} onClick={() => update(l.key, { quantity: l.quantity - 1 })} aria-label={t("Giảm số lượng")}><Minus /></button>
+                    <input type="number" inputMode="decimal" min={0} step="any" aria-label={t("Số lượng")} className="no-spin h-10 w-12 bg-transparent text-center font-medium tabular-nums outline-none" value={l.quantity} onChange={(e) => update(l.key, { quantity: Number(e.target.value) })} />
+                    <button type="button" className="icon-btn hover:bg-raised" onClick={() => update(l.key, { quantity: l.quantity + 1 })} aria-label={t("Tăng số lượng")}><Plus /></button>
+                  </div>
+                  <input type="number" inputMode="decimal" min={0} step="any" aria-label={t(isSale ? "Đơn giá" : "Giá nhập")} className="input no-spin col-span-2 text-right tabular-nums sm:col-span-1" value={l.price} onChange={(e) => update(l.key, { price: Number(e.target.value) })} />
+                  <div className="col-span-3 flex justify-between font-medium tabular-nums sm:col-span-1 sm:justify-end"><span className="text-sm font-normal text-muted sm:hidden">{t("Thành tiền")}</span>{money(l.quantity * l.price)}</div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      <div className="card card-pad space-y-3 self-start lg:sticky lg:top-4">
-        <div>
-          <label className="label">Ngày</label>
-          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
-        </div>
+      <div className="card card-pad space-y-4 self-start lg:sticky lg:top-6">
         <div className="relative">
-          <label className="label">{isSale ? "Khách hàng" : "Nhà cung cấp"}</label>
+          <span className="label">{t(isSale ? "Khách hàng" : "Nhà cung cấp")}</span>
           {party ? (
-            <div className="flex items-center justify-between rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm">
-              <span>
-                <span className="font-medium">{party.name}</span>
-                <span className="block text-xs text-slate-500">{party.code}{party.phone ? ` · ${party.phone}` : ""} · Nợ hiện tại: {fmt(party.debt)} ₫</span>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent-soft py-2 pl-3.5 pr-1.5 text-sm">
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{party.name}</span>
+                <span className="block text-xs text-muted">{party.phone || party.code}, {t("nợ hiện tại {money}", { money: money(party.debt) })}</span>
               </span>
-              <button type="button" className="text-slate-400 hover:text-slate-700" onClick={() => setPartyId("")}>×</button>
+              <button type="button" className="icon-btn text-muted hover:text-text" onClick={() => setPartyId("")} aria-label={t("Bỏ chọn")}><X /></button>
             </div>
           ) : (
             <>
-              <input className="input" placeholder={isSale ? "Tìm khách (để trống = khách lẻ)" : "Tìm nhà cung cấp"} value={partyQuery} onChange={(e) => setPartyQuery(e.target.value)} />
+              <input className="input" aria-label={t(isSale ? "Khách hàng" : "Nhà cung cấp")} placeholder={t(isSale ? "Tìm khách (để trống = khách lẻ)" : "Tìm nhà cung cấp")} value={partyQuery} onChange={(e) => setPartyQuery(e.target.value)} />
               {partyQuery && (
-                <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                  {partyResults.length === 0 && <div className="p-3 text-sm text-slate-500">Không tìm thấy.</div>}
+                <div className={`${popup} max-h-60`}>
+                  {partyResults.length === 0 && <div className="p-4 text-sm text-muted">{t("Không tìm thấy.")}</div>}
                   {partyResults.map((p) => (
-                    <button type="button" key={p.id} onClick={() => { setPartyId(p.id); setPartyQuery(""); }} className="block w-full border-b border-slate-50 px-3 py-2 text-left text-sm hover:bg-brand-50">
-                      <span className="font-medium">{p.name}</span> <span className="text-xs text-slate-500">{p.code} {p.phone}</span>
+                    <button type="button" key={p.id} onClick={() => { setPartyId(p.id); setPartyQuery(""); }} className="block w-full cursor-pointer border-b border-line px-4 py-3 text-left text-sm last:border-0 hover:bg-raised">
+                      <span className="font-medium">{p.name}</span> <span className="text-xs text-muted">{p.code} {p.phone}</span>
                     </button>
                   ))}
                 </div>
               )}
               {isSale && !partyQuery && (
-                <input className="input mt-2" placeholder="Tên khách lẻ (không bắt buộc)" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                <input className="input mt-2" aria-label={t("Tên khách lẻ (không bắt buộc)")} placeholder={t("Tên khách lẻ (không bắt buộc)")} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
               )}
             </>
           )}
         </div>
 
-        <div className="space-y-1.5 border-t border-slate-100 pt-3 text-sm">
-          <div className="flex justify-between"><span className="text-slate-500">Tổng tiền hàng</span><span className="tabular-nums">{fmt(subtotal)} ₫</span></div>
+        <div className="space-y-2.5 border-t border-line pt-4 text-sm">
+          <div className="flex justify-between"><span className="text-muted">{t("Tổng tiền hàng")}</span><span className="tabular-nums">{money(subtotal)}</span></div>
           {isSale && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500">Chiết khấu</span>
-              <input type="number" min={0} className="input w-36 text-right" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
-            </div>
+            <label className="flex items-center justify-between gap-2">
+              <span className="text-muted">{t("Chiết khấu")}</span>
+              <input type="number" inputMode="decimal" min={0} className="input no-spin max-w-36 text-right tabular-nums" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
+            </label>
           )}
-          <div className="flex justify-between text-base font-semibold"><span>Cần thanh toán</span><span className="tabular-nums text-brand-700">{fmt(total)} ₫</span></div>
+          <div className="flex items-baseline justify-between"><span className="font-medium">{t("Cần thanh toán")}</span><span className="font-display text-2xl font-bold tabular-nums">{money(total)}</span></div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="col-span-2">
-            <label className="label">{isSale ? "Khách trả" : "Đã trả NCC"}</label>
-            <input type="number" min={0} className="input text-right" value={paidValue} onChange={(e) => setPaid(Number(e.target.value))} />
-          </div>
-          <div>
-            <label className="label">Hình thức</label>
+        <div className="grid grid-cols-2 gap-3">
+          <label>
+            <span className="label">{t(isSale ? "Khách trả" : "Đã trả NCC")}</span>
+            <input type="number" inputMode="decimal" min={0} className="input no-spin text-right tabular-nums" value={paidValue} onChange={(e) => setPaid(Number(e.target.value))} />
+          </label>
+          <label>
+            <span className="label">{t("Hình thức")}</span>
             <select className="input" value={method} onChange={(e) => setMethod(e.target.value as "CASH" | "BANK")}>
-              <option value="CASH">Tiền mặt</option>
-              <option value="BANK">Chuyển khoản</option>
+              <option value="CASH">{t("Tiền mặt")}</option>
+              <option value="BANK">{t("Chuyển khoản")}</option>
             </select>
-          </div>
-          <div>
-            <label className="label">Hạn thanh toán</label>
+          </label>
+          <label>
+            <span className="label">{t("Ngày")}</span>
+            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label>
+            <span className="label">{t("Hạn thanh toán")}</span>
             <input type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={remaining <= 0} />
-          </div>
+          </label>
         </div>
         {remaining > 0 && (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Còn nợ: <b>{fmt(remaining)} ₫</b>{party ? "" : isSale ? " — hãy chọn khách hàng để ghi nợ." : " — hãy chọn nhà cung cấp."}</p>
+          <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">{t("Còn nợ")}: <b>{money(remaining)}</b>. {party ? "" : t(isSale ? "Hãy chọn khách hàng để ghi nợ." : "Hãy chọn nhà cung cấp.")}</p>
         )}
         {!isSale && (
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />
-            Cập nhật giá vốn (bình quân)
+          <label className="flex items-center gap-2.5 text-sm">
+            <input type="checkbox" className="size-5 accent-accent" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />
+            {t("Cập nhật giá vốn (bình quân)")}
           </label>
         )}
-        <div>
-          <label className="label">Ghi chú</label>
+        <label className="block">
+          <span className="label">{t("Ghi chú")}</span>
           <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        {error && <p role="alert" className="hidden rounded-xl bg-bad-soft px-3.5 py-2.5 text-sm text-bad lg:block">{error}</p>}
+        <div className="hidden lg:block">{saveButton}</div>
+      </div>
+
+      {/* Thanh thanh toán luôn hiện ở đáy trên điện thoại */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden">
+        {error && <p role="alert" className="mb-2 text-sm text-bad">{error}</p>}
+        <div className="flex items-center gap-4">
+          <div>
+            <div className="text-xs text-muted">{t("{n} mặt hàng", { n: lines.length })}</div>
+            <div className="font-display text-lg font-bold tabular-nums">{money(total)}</div>
+          </div>
+          {saveButton}
         </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button type="button" className="btn btn-primary w-full py-2.5" disabled={pending} onClick={save}>
-          {pending ? "Đang lưu…" : isSale ? "Lưu đơn bán" : "Lưu đơn mua"}
-        </button>
       </div>
     </div>
   );

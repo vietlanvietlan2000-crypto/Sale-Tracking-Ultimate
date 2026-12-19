@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
-import { dateVN, dayRange, isoDay, methodLabel, money, num, parseDay } from "@/lib/format";
+import { dateVN, dayRange, isOrderEntry, isoDay, methodLabel, num, parseDay } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
 import { rangeParams } from "@/lib/options";
 import { getSettings } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
@@ -13,6 +14,7 @@ import { deleteCashEntry } from "../actions";
 const PER = 100;
 
 export default async function CashBookPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { t, tr, money } = await getI18n();
   const sp = await searchParams;
   const { from, to, q, page, one } = rangeParams(sp);
   const method = one("method");
@@ -41,7 +43,7 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
   const today = isoDay();
   return (
     <>
-      <PageHeader title="Sổ quỹ" subtitle="Mọi khoản thu, chi: tiền bán hàng, thu nợ, nhập hàng, chi phí…">
+      <PageHeader title={t("Sổ quỹ")} subtitle={t("Mọi khoản thu, chi: tiền bán hàng, thu nợ, nhập hàng, chi phí…")}>
         <CashForm type="IN" today={today} categories={["Thu nợ khách", "NCC hoàn tiền", ...settings.incomeCategories]} customers={customers} suppliers={suppliers} />
         <CashForm type="OUT" today={today} categories={[...settings.expenseCategories, "Trả nợ NCC", "Trả lại khách"]} customers={customers} suppliers={suppliers} />
       </PageHeader>
@@ -49,57 +51,57 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
         from={from}
         to={to}
         q={q}
-        placeholder="Mã phiếu, nội dung, đối tượng"
+        placeholder={t("Mã phiếu, nội dung, đối tượng")}
         extra={
           <>
             <div>
-              <label className="label">Quỹ</label>
+              <label className="label">{t("Quỹ")}</label>
               <select name="method" defaultValue={method} className="input">
-                <option value="">Tất cả</option><option value="CASH">Tiền mặt</option><option value="BANK">Ngân hàng</option>
+                <option value="">{t("Tất cả")}</option><option value="CASH">{t("Tiền mặt")}</option><option value="BANK">{t("Ngân hàng")}</option>
               </select>
             </div>
             <div>
-              <label className="label">Loại</label>
+              <label className="label">{t("Loại")}</label>
               <select name="type" defaultValue={type} className="input">
-                <option value="">Thu & chi</option><option value="IN">Chỉ thu</option><option value="OUT">Chỉ chi</option>
+                <option value="">{t("Thu & chi")}</option><option value="IN">{t("Chỉ thu")}</option><option value="OUT">{t("Chỉ chi")}</option>
               </select>
             </div>
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Tồn đầu kỳ" value={money(opening)} />
-        <Stat label="Tổng thu" value={money(totalIn)} tone="good" />
-        <Stat label="Tổng chi" value={money(totalOut)} tone="bad" />
-        <Stat label="Tồn cuối kỳ" value={money(opening + totalIn - totalOut)} />
+      <div className="stats lg:grid-cols-4">
+        <Stat label={t("Tồn đầu kỳ")} value={money(opening)} />
+        <Stat label={t("Tổng thu")} value={money(totalIn)} tone="good" />
+        <Stat label={t("Tổng chi")} value={money(totalOut)} tone="bad" />
+        <Stat label={t("Tồn cuối kỳ")} value={money(opening + totalIn - totalOut)} />
       </div>
       <div className="card overflow-x-auto">
         {rows.length === 0 ? (
-          <Empty>Chưa có phiếu thu/chi nào trong khoảng này.</Empty>
+          <Empty>{t("Chưa có phiếu thu/chi nào trong khoảng này.")}</Empty>
         ) : (
-          <table className="table">
-            <thead><tr><th>Mã phiếu</th><th>Ngày</th><th>Loại</th><th>Đối tượng</th><th>Nội dung</th><th>Quỹ</th><th className="num">Thu</th><th className="num">Chi</th><th></th></tr></thead>
+          <table className="table stack table-hover">
+            <thead><tr><th>{t("Mã phiếu")}</th><th>{t("Ngày")}</th><th>{t("Loại")}</th><th>{t("Đối tượng")}</th><th>{t("Nội dung")}</th><th>{t("Quỹ")}</th><th className="num">{t("Thu")}</th><th className="num">{t("Chi")}</th><th></th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="whitespace-nowrap font-medium">{r.code}</td>
-                  <td>{dateVN(r.date)}</td>
-                  <td>{r.category}</td>
-                  <td>
-                    {r.customer && <Link className="text-brand-600 hover:underline" href={`/khach-hang/${r.customer.id}`}>{r.customer.name}</Link>}
-                    {r.supplier && <Link className="text-brand-600 hover:underline" href={`/nha-cung-cap/${r.supplier.id}`}>{r.supplier.name}</Link>}
+                  <td data-label={t("Mã phiếu")} className="whitespace-nowrap font-medium">{r.code}</td>
+                  <td data-label={t("Ngày")}>{dateVN(r.date)}</td>
+                  <td data-label={t("Loại")}>{tr(r.category)}</td>
+                  <td className="wide">
+                    {r.customer && <Link className="link" href={`/khach-hang/${r.customer.id}`}>{r.customer.name}</Link>}
+                    {r.supplier && <Link className="link" href={`/nha-cung-cap/${r.supplier.id}`}>{r.supplier.name}</Link>}
                   </td>
-                  <td className="max-w-64">
-                    {r.sale && <Link className="text-brand-600 hover:underline" href={`/ban-hang/${r.saleId}`}>{r.sale.code}</Link>}
-                    {r.purchase && <Link className="text-brand-600 hover:underline" href={`/mua-hang/${r.purchaseId}`}>{r.purchase.code}</Link>}
-                    {!r.sale && !r.purchase && <span className="text-slate-600">{r.note}</span>}
+                  <td className="wide max-w-64">
+                    {r.sale && <Link className="link" href={`/ban-hang/${r.saleId}`}>{r.sale.code}</Link>}
+                    {r.purchase && <Link className="link" href={`/mua-hang/${r.purchaseId}`}>{r.purchase.code}</Link>}
+                    {!r.sale && !r.purchase && r.note}
                   </td>
-                  <td>{methodLabel[r.method]}</td>
-                  <td className="num text-emerald-700">{r.type === "IN" ? money(r.amount) : ""}</td>
-                  <td className="num text-red-600">{r.type === "OUT" ? money(r.amount) : ""}</td>
-                  <td>
-                    {user?.role === "ADMIN" && !r.saleId && !r.purchaseId && (
-                      <ActionButton action={deleteCashEntry.bind(null, r.id)} confirm={`Xóa phiếu ${r.code}?`}>Xóa</ActionButton>
+                  <td data-label={t("Quỹ")}>{tr(methodLabel[r.method])}</td>
+                  <td data-label={t("Thu")} className="num font-medium text-good">{r.type === "IN" ? money(r.amount) : ""}</td>
+                  <td data-label={t("Chi")} className="num font-medium text-bad">{r.type === "OUT" ? money(r.amount) : ""}</td>
+                  <td className="wide">
+                    {user?.role === "ADMIN" && !isOrderEntry(r) && (
+                      <ActionButton action={deleteCashEntry.bind(null, r.id)} confirm={t("Xóa phiếu {code}?", { code: r.code })}>{t("Xóa")}</ActionButton>
                     )}
                   </td>
                 </tr>

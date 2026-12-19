@@ -6,7 +6,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { nextPartyCode } from "@/lib/codes";
-import { parseDay } from "@/lib/format";
+import { isOrderEntry, parseDay } from "@/lib/format";
 import {
   cancelPurchase,
   cancelSale,
@@ -217,6 +217,8 @@ export async function submitCash(_: ActionState, f: FormData): Promise<ActionSta
       category: s(f, "category"),
       customerId: s(f, "customerId") || null,
       supplierId: s(f, "supplierId") || null,
+      saleId: s(f, "saleId") || null,
+      purchaseId: s(f, "purchaseId") || null,
       note: s(f, "note"),
       userName: user.name,
     });
@@ -231,7 +233,8 @@ export async function deleteCashEntry(id: string) {
   await requireAdmin();
   const e = await prisma.cashEntry.findUnique({ where: { id } });
   if (!e) return;
-  if (e.saleId || e.purchaseId) throw new Error("Phiếu gắn với đơn hàng, hãy hủy đơn thay vì xóa phiếu.");
+  // Phiếu lập cùng lúc với đơn thì phải hủy đơn; phiếu thu / trả nợ về sau thì xóa riêng được
+  if (isOrderEntry(e)) throw new Error("Phiếu gắn với đơn hàng, hãy hủy đơn thay vì xóa phiếu.");
   await prisma.cashEntry.delete({ where: { id } });
   refresh();
 }

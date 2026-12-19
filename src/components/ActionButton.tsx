@@ -1,8 +1,10 @@
 "use client";
 import { useTransition } from "react";
+import { useI18n } from "./I18nProvider";
 
 /** Nút gọi server action có hỏi xác nhận */
 export default function ActionButton({ action, confirm: msg, children, className = "btn btn-danger btn-sm" }: { action: () => Promise<void>; confirm?: string; children: React.ReactNode; className?: string }) {
+  const { t } = useI18n();
   const [pending, start] = useTransition();
   return (
     <button
@@ -13,13 +15,13 @@ export default function ActionButton({ action, confirm: msg, children, className
         start(async () => {
           try {
             await action();
-          } catch (e) {
-            alert(e instanceof Error ? e.message : "Có lỗi xảy ra.");
+          } catch {
+            alert(t("Có lỗi xảy ra."));
           }
         });
       }}
     >
-      {pending ? "Đang xử lý…" : children}
+      {pending ? t("Đang xử lý…") : children}
     </button>
   );
 }

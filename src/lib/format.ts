@@ -13,19 +13,6 @@ export function money(v: Num) {
   return moneyFmt.format(Math.round(num(v))) + " ₫";
 }
 
-export function qty(v: Num) {
-  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(num(v));
-}
-
-export function shortMoney(v: Num) {
-  const n = num(v);
-  const abs = Math.abs(n);
-  if (abs >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + " tỷ";
-  if (abs >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + " tr";
-  if (abs >= 1e3) return Math.round(n / 1e3) + "k";
-  return String(Math.round(n));
-}
-
 /** Ngày theo giờ Việt Nam, dạng dd/mm/yyyy */
 export function dateVN(d: Date | string | null | undefined) {
   if (!d) return "";
@@ -50,3 +37,7 @@ export function dayRange(from: string, to: string) {
 }
 
 export const methodLabel: Record<string, string> = { CASH: "Tiền mặt", BANK: "Chuyển khoản" };
+
+/** Phiếu thu / chi được lập cùng lúc với đơn (khác với phiếu thu / trả nợ lập về sau) */
+export const isOrderEntry = (e: { category: string; saleId: string | null; purchaseId: string | null }) =>
+  Boolean(e.saleId || e.purchaseId) && e.category !== "Thu nợ khách" && e.category !== "Trả nợ NCC";

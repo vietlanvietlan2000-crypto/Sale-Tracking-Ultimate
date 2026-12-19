@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { money, num } from "@/lib/format";
+import { num } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
 import { supplierDebts } from "@/lib/services";
 import { SupplierForm } from "@/components/EntityForms";
+import Filters from "@/components/Filters";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function SuppliersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const isAdmin = (await requireUser()).role === "ADMIN";
+  const { t, money } = await getI18n();
   const { q = "", filter = "" } = await searchParams;
   const [raw, debts] = await Promise.all([
     prisma.supplier.findMany({
@@ -22,30 +25,28 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const debtors = [...debts.values()].filter((d) => d > 0).length;
   return (
     <>
-      <PageHeader title="Nhà cung cấp & công nợ" subtitle={`${rows.length} nhà cung cấp`}>
+      <PageHeader title={t("Nhà cung cấp & công nợ")} subtitle={t("{n} nhà cung cấp", { n: rows.length })}>
         <SupplierForm isAdmin={isAdmin} />
       </PageHeader>
-      <form className="no-print mb-4 flex flex-wrap items-end gap-2">
-        <div className="min-w-48 flex-1"><label className="label">Tìm kiếm</label><input name="q" defaultValue={q} className="input" placeholder="Tên, mã, số điện thoại" /></div>
-        <div><label className="label">Hiển thị</label><select name="filter" defaultValue={filter} className="input"><option value="">Tất cả</option><option value="debt">Còn nợ</option></select></div>
-        <button className="btn">Lọc</button>
-      </form>
-      <div className="mb-4 grid grid-cols-2 gap-3">
-        <Stat label="Tổng phải trả" value={money(totalDebt)} tone={totalDebt ? "warn" : "default"} />
-        <Stat label="NCC mình đang nợ" value={String(debtors)} />
+      <Filters q={q} placeholder={t("Tên, mã, số điện thoại")}>
+        <div className="col-span-2"><label className="label">{t("Hiển thị")}</label><select name="filter" defaultValue={filter} className="input"><option value="">{t("Tất cả")}</option><option value="debt">{t("Còn nợ")}</option></select></div>
+      </Filters>
+      <div className="stats">
+        <Stat label={t("Tổng phải trả")} value={money(totalDebt)} tone={totalDebt ? "warn" : "default"} />
+        <Stat label={t("NCC mình đang nợ")} value={String(debtors)} />
       </div>
       <div className="card overflow-x-auto">
-        {rows.length === 0 ? <Empty>Chưa có nhà cung cấp.</Empty> : (
-          <table className="table">
-            <thead><tr><th>Mã</th><th>Nhà cung cấp</th><th>Điện thoại</th><th className="num">Công nợ</th><th></th></tr></thead>
+        {rows.length === 0 ? <Empty>{t("Chưa có nhà cung cấp.")}</Empty> : (
+          <table className="table stack table-hover">
+            <thead><tr><th>{t("Mã")}</th><th>{t("Nhà cung cấp")}</th><th>{t("Điện thoại")}</th><th className="num">{t("Công nợ")}</th><th></th></tr></thead>
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id} className={c.active ? "" : "opacity-50"}>
-                  <td className="text-slate-500">{c.code}</td>
-                  <td><Link href={`/nha-cung-cap/${c.id}`} className="font-medium text-brand-600 hover:underline">{c.name}</Link></td>
-                  <td>{c.phone}</td>
-                  <td className={`num font-medium ${c.debt > 0 ? "text-amber-600" : ""}`}>{money(c.debt)}</td>
-                  <td className="text-right"><SupplierForm s={c} isAdmin={isAdmin} /></td>
+                  <td data-label={t("Mã")} className="text-muted">{c.code}</td>
+                  <td className="wide max-sm:order-first max-sm:text-base"><Link href={`/nha-cung-cap/${c.id}`} className="link">{c.name}</Link></td>
+                  <td data-label={t("Điện thoại")}>{c.phone}</td>
+                  <td data-label={t("Công nợ")} className={`num font-medium ${c.debt > 0 ? "text-warn" : ""}`}>{money(c.debt)}</td>
+                  <td className="wide text-right"><SupplierForm s={c} isAdmin={isAdmin} /></td>
                 </tr>
               ))}
             </tbody>
