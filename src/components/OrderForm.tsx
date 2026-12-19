@@ -1,33 +1,56 @@
 "use client";
-import { Minus, Plus, ScanBarcode, Search, Trash2, X } from "lucide-react";
+import { Minus, Plus, ScanBarcode, Search, Trash2, Truck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState, OrderPayload } from "@/app/(app)/actions";
+import { CarrierForm, QuickPartyForm, QuickProductForm } from "./EntityForms";
 import { useI18n } from "./I18nProvider";
 
 export type ProductOpt = { id: string; sku: string; barcode: string | null; name: string; unit: string; price: number; cost: number; stock: number };
 export type PartyOpt = { id: string; code: string; name: string; phone: string; debt: number };
+export type CarrierOpt = { id: string; name: string; code: string };
 
 type Line = { key: number; productId: string; quantity: number; price: number };
 
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
 
+function merge<T extends { id: string }>(saved: T[], added: T[]) {
+  const known = new Set(saved.map((x) => x.id));
+  return [...saved, ...added.filter((x) => !known.has(x.id))];
+}
+
 export default function OrderForm({
   mode,
-  products,
-  parties,
+  products: savedProducts,
+  parties: savedParties,
+  carriers: savedCarriers,
+  categories,
+  isAdmin,
+  allowNegativeStock,
   today,
   submit,
 }: {
   mode: "sale" | "purchase";
   products: ProductOpt[];
   parties: PartyOpt[];
+  carriers: CarrierOpt[];
+  categories: string[];
+  isAdmin: boolean;
+  allowNegativeStock: boolean;
   today: string;
   submit: (p: OrderPayload) => Promise<ActionState>;
 }) {
   const { t, tr, money } = useI18n();
   const isSale = mode === "sale";
+  // Vừa tạo ngay trên màn hình này; gộp vào để dùng được liền, không phải chờ danh sách từ máy chủ
+  const [newProducts, setNewProducts] = useState<ProductOpt[]>([]);
+  const [newParties, setNewParties] = useState<PartyOpt[]>([]);
+  const [newCarriers, setNewCarriers] = useState<CarrierOpt[]>([]);
+  const products = useMemo(() => merge(savedProducts, newProducts), [savedProducts, newProducts]);
+  const parties = useMemo(() => merge(savedParties, newParties), [savedParties, newParties]);
+  const carriers = useMemo(() => merge(savedCarriers, newCarriers), [savedCarriers, newCarriers]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [lines, setLines] = useState<Line[]>([]);
+  const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: string }[]>([]);
   const [query, setQuery] = useState("");
   const [showList, setShowList] = useState(false);
   const [partyId, setPartyId] = useState("");
@@ -44,6 +67,8 @@ export default function OrderForm({
   const [pending, start] = useTransition();
   const keyRef = useRef(1);
   const searchRef = useRef<HTMLInputElement>(null);
+  const newProductRef = useRef<HTMLButtonElement>(null);
+  const newPartyRef = useRef<HTMLButtonElement>(null);
 
   // Trên máy tính, để sẵn con trỏ ở ô tìm kiếm cho máy quét; trên điện thoại thì không, tránh bật bàn phím
   useEffect(() => {
@@ -53,6 +78,7 @@ export default function OrderForm({
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.price, 0);
   const disc = isSale ? Math.min(Math.max(discount, 0), subtotal) : 0;
   const total = subtotal - disc;
+  const shippingTotal = shipments.reduce((s, x) => s + (Number(x.fee) || 0), 0);
   const paidValue = paid ?? total;
   const remaining = total - paidValue;
   const party = parties.find((p) => p.id === partyId);
@@ -75,8 +101,8 @@ export default function OrderForm({
       return [...ls, { key: keyRef.current++, productId: p.id, quantity: 1, price: isSale ? p.price : p.cost }];
     });
     setQuery("");
-    setShowList(false);
     if (matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
+    setShowList(false);
   }
 
   function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -93,9 +119,22 @@ export default function OrderForm({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   }
 
+  function addShipment(carrierId = "") {
+    const key = keyRef.current++;
+    setShipments((xs) => {
+      // Vừa tạo đối tác mới thì điền vào dòng còn trống, nếu có
+      const blank = carrierId ? xs.find((x) => !x.carrierId) : undefined;
+      return blank ? xs.map((x) => (x === blank ? { ...x, carrierId } : x)) : [...xs, { key, carrierId, fee: "" }];
+    });
+  }
+  const updateShipment = (key: number, patch: { carrierId?: string; fee?: string }) => setShipments((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+
   function save() {
     setError("");
     if (!lines.length) return setError(t("Chưa có sản phẩm nào."));
+    const used = shipments.filter((x) => x.carrierId || Number(x.fee));
+    if (used.some((x) => !x.carrierId)) return setError(tr("Hãy chọn đối tác vận chuyển."));
+    if (used.some((x) => !(Number(x.fee) > 0))) return setError(tr("Phí vận chuyển phải lớn hơn 0."));
     start(async () => {
       const res = await submit({
         date,
@@ -108,6 +147,7 @@ export default function OrderForm({
         dueDate,
         note,
         updateCost,
+        shipments: used.map((x) => ({ carrierId: x.carrierId, fee: Number(x.fee) })),
       });
       if (res?.error) setError(tr(res.error));
     });
@@ -123,8 +163,8 @@ export default function OrderForm({
   return (
     <div className="grid grid-cols-1 gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
       <div className="card self-start">
-        <div className="border-b border-line p-3 sm:p-4">
-          <div className="relative">
+        <div className="flex flex-wrap gap-2 border-b border-line p-3 sm:flex-nowrap sm:gap-3 sm:p-4">
+          <div className="relative w-full">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
             <input
               ref={searchRef}
@@ -134,13 +174,18 @@ export default function OrderForm({
               value={query}
               onChange={(e) => { setQuery(e.target.value); setShowList(true); }}
               onFocus={() => setShowList(true)}
-              onBlur={() => setTimeout(() => setShowList(false), 150)}
+              onBlur={() => setTimeout(() => { if (document.activeElement !== searchRef.current) setShowList(false); }, 150)}
               onKeyDown={onSearchKey}
             />
             <ScanBarcode className="pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
             {showList && (
               <div className={`${popup} max-h-80`}>
-                {results.length === 0 && <div className="p-4 text-sm text-muted">{t("Không tìm thấy sản phẩm.")}</div>}
+                {results.length === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-muted">
+                    {t("Không tìm thấy sản phẩm.")}
+                    <button type="button" className="link cursor-pointer" onMouseDown={(e) => e.preventDefault()} onClick={() => newProductRef.current?.click()}>{t("Tạo sản phẩm mới")}</button>
+                  </div>
+                )}
                 {results.map((p) => (
                   <button
                     type="button"
@@ -162,6 +207,20 @@ export default function OrderForm({
               </div>
             )}
           </div>
+          <QuickProductForm
+            mode={mode}
+            isAdmin={isAdmin}
+            query={query}
+            categories={categories}
+            allowNegativeStock={allowNegativeStock}
+            triggerClass="btn w-full sm:min-h-12 sm:w-auto"
+            triggerRef={newProductRef}
+            onCreated={({ product }) => {
+              if (!product) return;
+              setNewProducts((ps) => [...ps, product]);
+              addProduct(product);
+            }}
+          />
         </div>
 
         {lines.length === 0 ? (
@@ -208,10 +267,31 @@ export default function OrderForm({
             </div>
           ) : (
             <>
-              <input className="input" aria-label={t(isSale ? "Khách hàng" : "Nhà cung cấp")} placeholder={t(isSale ? "Tìm khách (để trống = khách lẻ)" : "Tìm nhà cung cấp")} value={partyQuery} onChange={(e) => setPartyQuery(e.target.value)} />
+              <div className="flex gap-2">
+                <input className="input min-w-0 flex-1" aria-label={t(isSale ? "Khách hàng" : "Nhà cung cấp")} placeholder={t(isSale ? "Tìm tên, số điện thoại" : "Tìm nhà cung cấp")} value={partyQuery} onChange={(e) => setPartyQuery(e.target.value)} />
+                <QuickPartyForm
+                  mode={mode}
+                  isAdmin={isAdmin}
+                  query={partyQuery || guestName}
+                  triggerClass="btn shrink-0 px-3"
+                  triggerRef={newPartyRef}
+                  onCreated={({ party }) => {
+                    if (!party) return;
+                    setNewParties((ps) => [...ps, party]);
+                    setPartyId(party.id);
+                    setPartyQuery("");
+                    setGuestName("");
+                  }}
+                />
+              </div>
               {partyQuery && (
                 <div className={`${popup} max-h-60`}>
-                  {partyResults.length === 0 && <div className="p-4 text-sm text-muted">{t("Không tìm thấy.")}</div>}
+                  {partyResults.length === 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-muted">
+                      {t("Không tìm thấy.")}
+                      <button type="button" className="link cursor-pointer" onClick={() => newPartyRef.current?.click()}>{t(isSale ? "Tạo khách hàng mới" : "Tạo nhà cung cấp mới")}</button>
+                    </div>
+                  )}
                   {partyResults.map((p) => (
                     <button type="button" key={p.id} onClick={() => { setPartyId(p.id); setPartyQuery(""); }} className="block w-full cursor-pointer border-b border-line px-4 py-3 text-left text-sm last:border-0 hover:bg-raised">
                       <span className="font-medium">{p.name}</span> <span className="text-xs text-muted">{p.code} {p.phone}</span>
@@ -220,7 +300,7 @@ export default function OrderForm({
                 </div>
               )}
               {isSale && !partyQuery && (
-                <input className="input mt-2" aria-label={t("Tên khách lẻ (không bắt buộc)")} placeholder={t("Tên khách lẻ (không bắt buộc)")} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                <input className="input mt-2" aria-label={t("Tên khách lẻ (không bắt buộc)")} placeholder={t("Hoặc tên khách lẻ (không bắt buộc)")} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
               )}
             </>
           )}
@@ -261,6 +341,46 @@ export default function OrderForm({
         {remaining > 0 && (
           <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">{t("Còn nợ")}: <b>{money(remaining)}</b>. {party ? "" : t(isSale ? "Hãy chọn khách hàng để ghi nợ." : "Hãy chọn nhà cung cấp.")}</p>
         )}
+        <fieldset className="space-y-2.5 border-t border-line pt-4">
+          <legend className="sr-only">{t("Chi phí vận chuyển")}</legend>
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="flex items-center gap-2 font-semibold" aria-hidden><Truck className="size-4 text-accent-text" />{t("Chi phí vận chuyển")}</span>
+            {shipments.length > 0
+              ? <span className="font-semibold tabular-nums">{money(shippingTotal)}</span>
+              : carriers.length > 0 && <button type="button" className="btn btn-sm" onClick={() => addShipment()}><Plus />{t("Chọn đối tác")}</button>}
+          </div>
+          {shipments.map((x) => (
+            <div key={x.key} className="rise flex items-center gap-2">
+              <select className="input min-w-0 flex-1" aria-label={t("Đối tác vận chuyển")} value={x.carrierId} onChange={(e) => updateShipment(x.key, { carrierId: e.target.value })}>
+                <option value="">{t("— Chọn đối tác —")}</option>
+                {carriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <input type="number" inputMode="decimal" min={0} step="any" className="input no-spin max-w-28 text-right tabular-nums" aria-label={t("Phí vận chuyển")} placeholder={t("Phí")} value={x.fee} onChange={(e) => updateShipment(x.key, { fee: e.target.value })} />
+              <button type="button" className="icon-btn -mx-1.5 text-muted hover:bg-bad-soft hover:text-bad" onClick={() => setShipments((xs) => xs.filter((y) => y.key !== x.key))} aria-label={t("Bỏ đối tác này")}><Trash2 /></button>
+            </div>
+          ))}
+          {/* Chưa dùng tới thì chỉ chiếm một dòng, để nút lưu đơn không bị đẩy khỏi màn hình */}
+          {(shipments.length > 0 || carriers.length === 0) && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {shipments.length > 0 && <button type="button" className="btn btn-sm" onClick={() => addShipment()}><Plus />{t("Chọn đối tác")}</button>}
+                {isAdmin && (
+                  <CarrierForm
+                    triggerClass="btn btn-sm"
+                    onCreated={({ carrier }) => {
+                      if (!carrier) return;
+                      setNewCarriers((cs) => [...cs, carrier]);
+                      addShipment(carrier.id);
+                    }}
+                  />
+                )}
+              </div>
+              <p className="text-xs text-muted">
+                {carriers.length === 0 && !isAdmin ? t("Chưa có đối tác vận chuyển. Nhờ quản trị viên thêm trước.") : t(isSale ? "Là chi phí của cửa hàng, không cộng vào tiền khách trả." : "Là chi phí của cửa hàng, không cộng vào tiền trả NCC.")}
+              </p>
+            </>
+          )}
+        </fieldset>
         {!isSale && (
           <label className="flex items-center gap-2.5 text-sm">
             <input type="checkbox" className="size-5 accent-accent" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />

@@ -19,15 +19,17 @@ Phần mềm quản lý bán hàng chạy trên giao diện web: nhập **đơn 
 
 Giao diện có tiếng Việt / tiếng Anh và chế độ sáng / tối, nền động có thể tắt (các nút ở đầu trang), bố cục riêng cho điện thoại. Câu chữ tiếng Anh nằm ở `src/lib/en.ts`.
 
-Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sản phẩm / khách hàng / nhà cung cấp. Chỉ Quản trị được xem báo cáo và lợi nhuận, sửa giá vốn, giá bán, nợ đầu kỳ, hạn mức nợ, hủy đơn, xóa phiếu, kiểm kê kho, sửa cài đặt. Khóa tài khoản hoặc đổi quyền có hiệu lực ngay ở lượt thao tác kế tiếp.
+Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sản phẩm / khách hàng / nhà cung cấp. Chỉ Quản trị được xem báo cáo và lợi nhuận, thêm / sửa đối tác vận chuyển, sửa giá vốn, giá bán, nợ đầu kỳ, hạn mức nợ, hủy đơn, xóa phiếu, kiểm kê kho, sửa cài đặt. Khóa tài khoản hoặc đổi quyền có hiệu lực ngay ở lượt thao tác kế tiếp.
 
 ## Cách tính
 
 - **Công nợ khách** = nợ đầu kỳ + tổng đơn bán − tiền đã thu của khách (+ tiền trả lại khách).
 - **Công nợ NCC** = nợ đầu kỳ + tổng đơn mua − tiền đã trả NCC (+ tiền NCC hoàn lại).
+- **Công nợ vận chuyển** = nợ đầu kỳ + phí vận chuyển của các đơn chưa hủy − tiền đã trả đối tác (+ tiền đối tác hoàn lại).
+- **Phí vận chuyển** ghi trên đơn bán / đơn mua (một đơn có thể có nhiều đối tác) là chi phí kinh doanh vào ngày của đơn, dù đã trả đối tác hay chưa. Không cộng vào tiền khách trả, nợ NCC hay giá vốn.
 - **Thanh toán của đơn**: thu tiền ngay trên đơn thì trừ đúng đơn đó; thu nợ chung ở trang khách hàng / sổ quỹ thì trừ nợ đầu kỳ trước, rồi tới đơn cũ nhất. Đơn mua với NCC tính tương tự. Đơn chỉ "Hoàn thành" khi đã trả đủ.
-- **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó.
-- **Lợi nhuận ròng** = doanh thu − giá vốn lúc bán − chi phí. Phiếu chi loại "Nhập hàng", "Trả nợ NCC", "Trả lại khách" không tính là chi phí.
+- **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó. Phí vận chuyển của đơn hủy không còn tính vào chi phí và công nợ.
+- **Lợi nhuận ròng** = doanh thu − giá vốn lúc bán − chi phí. Phiếu chi loại "Nhập hàng", "Trả nợ NCC", "Trả phí vận chuyển", "Trả lại khách" không tính là chi phí.
 
 ## Cài đặt trên máy tính (Windows / macOS)
 
@@ -72,8 +74,18 @@ Mở trình duyệt vào **http://localhost:3000**, đăng nhập `admin` với 
 ### Dùng từ điện thoại hoặc máy khác trong cùng Wi-Fi
 Khi app đang chạy trên máy chủ, mở địa chỉ "Trên máy con" mà `khoi-dong.bat` hiện ra (dạng `http://<địa chỉ IP máy chủ>:3000`). Nên đặt IP cố định cho máy chủ trên router để địa chỉ không đổi. Có thể "Thêm vào màn hình chính" để dùng như app.
 
+### Cho chi nhánh khác dùng qua internet (Cloudflare Tunnel)
+Trên máy chủ, mở `http://localhost:3000`, đăng nhập quản trị, vào **Cài đặt → Truy cập qua internet**. Không cần mở cổng trên modem. Nếu máy chưa có `cloudflared`, app tự tải bản chính thức từ GitHub của Cloudflare và kiểm tra mã SHA-256.
+- **Link tạm**: `https://….trycloudflare.com`, không cần tài khoản, đổi mỗi lần bật lại. Hợp để dùng thử.
+- **Tên miền riêng**: trên dash.cloudflare.com → Networking → Tunnels tạo tunnel, chép dòng lệnh có token dán vào app; ở Routes → Published application trỏ tên miền tới `http://localhost:3000`. Địa chỉ cố định.
+- **Tự bật khi mở app**: nên chọn cùng với tự chạy app khi đăng nhập Windows.
+
+Cấu hình (có token) lưu ở `tunnel.json` trên máy chủ, không đưa lên GitHub.
+
+Bảo vệ đăng nhập: sai 5 lần thì chờ 15 phút; mật khẩu tối thiểu 8 ký tự và không quá dễ đoán; tài khoản có mật khẩu yếu không đăng nhập được từ internet; đổi mật khẩu thì các máy khác bị đăng xuất.
+
 ### Muốn truy cập từ mọi nơi (không cần bật máy tính)
-Đưa mã nguồn lên [Vercel](https://vercel.com) (miễn phí): Import repo GitHub này, thêm các biến trong `.env` vào **Environment Variables** (đặt `COOKIE_SECURE=true`), bấm Deploy. Database vẫn là Supabase nên dữ liệu không đổi.
+Đưa mã nguồn lên [Vercel](https://vercel.com) (miễn phí): Import repo GitHub này, thêm các biến trong `.env` vào **Environment Variables**, bấm Deploy. Database vẫn là Supabase nên dữ liệu không đổi.
 
 ## Chuyển dữ liệu từ app cũ
 1. Mở app Sale-Tracking cũ → **Cài đặt dữ liệu → Sao lưu trên thiết bị** → tải file `so-kho-….json`.

@@ -1,5 +1,5 @@
 "use client";
-import { BarChart3, LayoutDashboard, LogOut, Menu, Package, PackagePlus, Plus, Receipt, Settings, Truck, Users, Wallet, X } from "lucide-react";
+import { BarChart3, Factory, LayoutDashboard, LogOut, Menu, Package, PackagePlus, Plus, Receipt, Settings, Truck, Users, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -23,7 +23,8 @@ const groups: { title: Key; items: Item[] }[] = [
     items: [
       { href: "/san-pham", label: "Sản phẩm & kho", icon: Package },
       { href: "/khach-hang", label: "Khách hàng|menu", icon: Users },
-      { href: "/nha-cung-cap", label: "Nhà cung cấp|menu", icon: Truck },
+      { href: "/nha-cung-cap", label: "Nhà cung cấp|menu", icon: Factory },
+      { href: "/van-chuyen", label: "Vận chuyển|menu", icon: Truck },
     ],
   },
   {

@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/i18n-server";
 import { getSettings, purchasePayments, remainingOf, sumPaid } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
 import CashForm from "@/components/CashForm";
+import OrderShipping from "@/components/OrderShipping";
 import PaymentHistory from "@/components/PaymentHistory";
 import PrintButton from "@/components/PrintButton";
 import { PageHeader, StatusBadge } from "@/components/ui";
@@ -17,7 +18,7 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
   const { t, money, qty } = await getI18n();
   const { id } = await params;
   const [p, settings, user, allPayments] = await Promise.all([
-    prisma.purchase.findUnique({ where: { id }, include: { supplier: true, items: { include: { product: true } } } }),
+    prisma.purchase.findUnique({ where: { id }, include: { supplier: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     purchasePayments([id]),
@@ -36,7 +37,7 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
           <CashForm key={remaining} type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={{ id: p.supplier.id, name: p.supplier.name, code: p.supplier.code }} purchaseId={p.id} maxAmount={remaining} defaultCategory="Trả nợ NCC" defaultAmount={remaining} trigger={<><HandCoins />{t("Trả tiền")}</>} triggerClass="btn btn-primary" />
         )}
         {user?.role === "ADMIN" && p.status === "COMPLETED" && (
-          <ActionButton action={cancelPurchaseAction.bind(null, p.id)} confirm={t("Hủy đơn mua này? Số lượng sẽ bị trừ khỏi kho và các phiếu chi của đơn sẽ bị xóa.")}>{t("Hủy đơn")}</ActionButton>
+          <ActionButton action={cancelPurchaseAction.bind(null, p.id)} confirm={t("Hủy đơn mua này? Số lượng sẽ bị trừ khỏi kho và các phiếu chi, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>
         )}
       </PageHeader>
       <div className="card print-area mx-auto max-w-3xl p-5 sm:p-8">
@@ -80,6 +81,7 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
         {p.note && <p className="mt-3 text-sm">{t("Ghi chú")}: {p.note}</p>}
       </div>
       <div className="no-print card card-pad mx-auto mt-4 max-w-3xl text-sm">
+        <OrderShipping shipments={p.shipments} order={{ purchaseId: p.id }} editable={p.status === "COMPLETED"} isAdmin={user?.role === "ADMIN"} />
         <div className="text-muted">{t("Người tạo")}: {p.createdBy ?? "—"}</div>
       </div>
     </>

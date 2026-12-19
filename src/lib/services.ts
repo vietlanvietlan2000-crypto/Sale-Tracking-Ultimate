@@ -3,7 +3,7 @@ import { Prisma, type CashEntry, type PayMethod } from "@prisma/client";
 import { allocatePayments } from "./allocate";
 import { prisma } from "./db";
 import { nextCode } from "./codes";
-import { money, num } from "./format";
+import { CARRIER_PAY, CARRIER_REFUND, money, num } from "./format";
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,6 +22,36 @@ export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 
 export type LineInput = { productId: string; quantity: number; price: number };
 
+/** Một đối tác vận chuyển của đơn và phí phải trả họ */
+export type ShipmentInput = { carrierId: string; fee: number };
+
+/** Ghi phí vận chuyển cho đơn. Phí là chi phí của cửa hàng: không cộng vào tổng tiền của khách, của NCC hay giá vốn. */
+async function addShipments(tx: Tx, order: { saleId: string } | { purchaseId: string }, shipments: ShipmentInput[], userName: string) {
+  if (!shipments.length) return;
+  for (const s of shipments) {
+    if (!s.carrierId) throw new Error("Hãy chọn đối tác vận chuyển.");
+    if (!(s.fee > 0)) throw new Error("Phí vận chuyển phải lớn hơn 0.");
+  }
+  const ids = [...new Set(shipments.map((s) => s.carrierId))];
+  if ((await tx.carrier.count({ where: { id: { in: ids }, active: true } })) !== ids.length) throw new Error("Đối tác vận chuyển không tồn tại hoặc đã ngừng hợp tác.");
+  await tx.shipment.createMany({ data: shipments.map((s) => ({ ...order, carrierId: s.carrierId, fee: s.fee, createdBy: userName })) });
+}
+
+/** Thêm phí vận chuyển cho đơn đã lưu */
+export async function addOrderShipment(input: ShipmentInput & { saleId: string | null; purchaseId: string | null; userName: string }) {
+  return withTx(async (tx) => {
+    const order = input.saleId ? await tx.sale.findUnique({ where: { id: input.saleId } }) : input.purchaseId ? await tx.purchase.findUnique({ where: { id: input.purchaseId } }) : null;
+    if (order?.status !== "COMPLETED") throw new Error("Không thể thêm phí vận chuyển cho đơn này.");
+    await addShipments(tx, input.saleId ? { saleId: order.id } : { purchaseId: order.id }, [input], input.userName);
+  });
+}
+
+/** Phí vận chuyển của các đơn chưa hủy, có thể lọc theo ngày của đơn */
+export const liveShipment = (date?: { gte: Date; lt: Date }) => {
+  const order = { status: "COMPLETED" as const, ...(date ? { date } : {}) };
+  return { OR: [{ sale: order }, { purchase: order }] };
+};
+
 export type SaleInput = {
   date: Date;
   customerId: string | null;
@@ -33,6 +63,7 @@ export type SaleInput = {
   dueDate: Date | null;
   note: string;
   allowNegativeStock: boolean;
+  shipments: ShipmentInput[];
   userName: string;
 };
 
@@ -85,6 +116,7 @@ export async function createSale(input: SaleInput) {
         },
       },
     });
+    await addShipments(tx, { saleId: sale.id }, input.shipments, input.userName);
     for (const [pid, q] of need) {
       await tx.product.update({ where: { id: pid }, data: { stock: { decrement: q } } });
     }
@@ -131,6 +163,7 @@ export type PurchaseInput = {
   dueDate: Date | null;
   note: string;
   updateCost: boolean;
+  shipments: ShipmentInput[];
   userName: string;
 };
 
@@ -161,6 +194,7 @@ export async function createPurchase(input: PurchaseInput) {
         items: { create: input.items.map((i) => ({ productId: i.productId, quantity: i.quantity, cost: i.cost })) },
       },
     });
+    await addShipments(tx, { purchaseId: purchase.id }, input.shipments, input.userName);
     for (const i of input.items) {
       const p = byId.get(i.productId)!;
       if (input.updateCost) {
@@ -216,6 +250,7 @@ export type CashInput = {
   category: string;
   customerId: string | null;
   supplierId: string | null;
+  carrierId?: string | null;
   /** Thu / trả nợ đích danh cho một đơn */
   saleId?: string | null;
   purchaseId?: string | null;
@@ -226,6 +261,8 @@ export type CashInput = {
 export async function createCashEntry(input: CashInput) {
   if (!(input.amount > 0)) throw new Error("Số tiền phải lớn hơn 0.");
   if (!input.category.trim()) throw new Error("Hãy chọn loại thu/chi.");
+  const forCarrier = input.category.trim() === (input.type === "OUT" ? CARRIER_PAY : CARRIER_REFUND);
+  if (forCarrier && !input.carrierId) throw new Error("Hãy chọn đối tác vận chuyển.");
   return withTx(async (tx) => {
     let { customerId, supplierId, note } = input;
     if (input.saleId) {
@@ -254,6 +291,8 @@ export async function createCashEntry(input: CashInput) {
         category: input.category.trim(),
         customerId,
         supplierId,
+        // Loại khác thì không gắn đối tác, để một khoản tiền không vừa giảm nợ vừa bị tính thành chi phí
+        carrierId: forCarrier ? input.carrierId : null,
         saleId: input.saleId || null,
         purchaseId: input.purchaseId || null,
         note,
@@ -298,6 +337,23 @@ export async function supplierDebts(ids?: string[]) {
     if (!c.supplierId) continue;
     const sign = c.type === "OUT" ? -1 : 1;
     map.set(c.supplierId, (map.get(c.supplierId) ?? 0) + sign * num(c._sum.amount));
+  }
+  return map;
+}
+
+/** Công nợ phải trả đối tác vận chuyển = nợ đầu kỳ + phí vận chuyển của các đơn chưa hủy − tiền đã trả + tiền được hoàn lại */
+export async function carrierDebts(ids?: string[]) {
+  const [carriers, fees, cash] = await Promise.all([
+    prisma.carrier.findMany({ where: ids ? { id: { in: ids } } : {}, select: { id: true, openingDebt: true } }),
+    prisma.shipment.groupBy({ by: ["carrierId"], where: { ...(ids ? { carrierId: { in: ids } } : {}), ...liveShipment() }, _sum: { fee: true } }),
+    prisma.cashEntry.groupBy({ by: ["carrierId", "type"], where: { carrierId: ids ? { in: ids } : { not: null } }, _sum: { amount: true } }),
+  ]);
+  const map = new Map<string, number>(carriers.map((c) => [c.id, num(c.openingDebt)]));
+  for (const f of fees) map.set(f.carrierId, (map.get(f.carrierId) ?? 0) + num(f._sum.fee));
+  for (const c of cash) {
+    if (!c.carrierId) continue;
+    const sign = c.type === "OUT" ? -1 : 1;
+    map.set(c.carrierId, (map.get(c.carrierId) ?? 0) + sign * num(c._sum.amount));
   }
   return map;
 }

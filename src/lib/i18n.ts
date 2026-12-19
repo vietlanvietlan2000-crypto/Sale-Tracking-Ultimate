@@ -12,6 +12,7 @@ export const FX_COOKIE = "st_fx";
 /** Thông báo từ máy chủ có kèm số liệu */
 const patterns: [RegExp, string][] = [
   [/^"(.+)" chỉ còn (.+) trong kho\.$/, 'Only $2 of "$1" left in stock.'],
+  [/^Nhập sai quá nhiều lần\. Thử lại sau (\d+) phút\.$/, "Too many wrong attempts. Try again in $1 min."],
   [/^Đơn (\S+) chỉ còn nợ (.+)\.$/, "Order $1 only has $2 outstanding."],
   [/^Đã nhập (\d+) sản phẩm, (\d+) khách hàng, (\d+) nhà cung cấp, (\d+) đơn bán, (\d+) đơn mua, (\d+) phiếu thu\/chi\.$/, "Imported $1 products, $2 customers, $3 suppliers, $4 sales, $5 purchases and $6 vouchers."],
 ];

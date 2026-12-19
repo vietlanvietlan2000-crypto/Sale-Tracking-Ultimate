@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { dateVN, dayRange, isoDay, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { dailyRevenue, profitSummary } from "@/lib/reports";
-import { customerDebts, supplierDebts } from "@/lib/services";
+import { carrierDebts, customerDebts, supplierDebts } from "@/lib/services";
 import BarChart from "@/components/BarChart";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
@@ -15,19 +15,21 @@ export default async function Dashboard() {
   const today = isoDay();
   const start = isoDay(new Date(Date.now() - 13 * 86400000));
   const monthStart = today.slice(0, 8) + "01";
-  const [todaySum, monthSum, daily, cash, cDebts, sDebts, recent, products] = await Promise.all([
+  const [todaySum, monthSum, daily, cash, cDebts, sDebts, vDebts, recent, products] = await Promise.all([
     profitSummary(dayRange(today, today)),
     profitSummary(dayRange(monthStart, today)),
     dailyRevenue(dayRange(start, today)),
     prisma.cashEntry.groupBy({ by: ["type", "method"], _sum: { amount: true } }),
     customerDebts(),
     supplierDebts(),
+    carrierDebts(),
     prisma.sale.findMany({ where: { status: "COMPLETED" }, include: { customer: true }, orderBy: { createdAt: "desc" }, take: 8 }),
     prisma.product.findMany({ where: { active: true }, select: { id: true, name: true, stock: true, minStock: true, unit: true } }),
   ]);
   const bal = (m: string) => cash.filter((c) => c.method === m).reduce((s, c) => s + (c.type === "IN" ? 1 : -1) * num(c._sum.amount), 0);
   const receivable = [...cDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const payable = [...sDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
+  const carrierPayable = [...vDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const low = products.filter((p) => num(p.stock) <= num(p.minStock)).slice(0, 8);
   const byDay = new Map(daily.map((d) => [d.day, d]));
   const chart = Array.from({ length: 14 }, (_, i) => {
@@ -75,7 +77,7 @@ export default async function Dashboard() {
         <Stat label={t("Doanh thu tháng này")} value={money(monthSum.revenue)} hint={t("{n} đơn", { n: monthSum.orders })} />
         {isAdmin && <Stat label={t("Lợi nhuận tháng")} value={money(monthSum.netProfit)} tone={monthSum.netProfit >= 0 ? "good" : "bad"} hint={t("Sau giá vốn & chi phí")} />}
         <Stat label={t("Khách nợ mình")} value={money(receivable)} tone={receivable ? "warn" : "default"} href="/khach-hang?filter=debt" />
-        <Stat label={t("Mình nợ NCC")} value={money(payable)} tone={payable ? "warn" : "default"} href="/nha-cung-cap?filter=debt" />
+        <Stat label={t("Mình nợ NCC")} value={money(payable)} tone={payable ? "warn" : "default"} href="/nha-cung-cap?filter=debt" hint={carrierPayable ? t("Chưa gồm {money} nợ vận chuyển", { money: money(carrierPayable) }) : undefined} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">

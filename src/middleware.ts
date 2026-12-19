@@ -2,6 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 export async function middleware(req: NextRequest) {
+  // Qua Cloudflare Tunnel thì luôn dùng https
+  if (req.headers.has("cf-connecting-ip") && req.headers.get("x-forwarded-proto") === "http") {
+    const url = new URL(req.nextUrl.pathname + req.nextUrl.search, `https://${req.headers.get("host")}`);
+    return NextResponse.redirect(url, 308);
+  }
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   const isLogin = req.nextUrl.pathname === "/login";
   if (!user && !isLogin) {

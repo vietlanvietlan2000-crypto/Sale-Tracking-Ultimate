@@ -38,6 +38,10 @@ export function dayRange(from: string, to: string) {
 
 export const methodLabel: Record<string, string> = { CASH: "Tiền mặt", BANK: "Chuyển khoản" };
 
+/** Trả nợ đối tác vận chuyển / được hoàn lại. Không phải chi phí, vì phí vận chuyển đã tính vào chi phí ở từng đơn. */
+export const CARRIER_PAY = "Trả phí vận chuyển";
+export const CARRIER_REFUND = "Đối tác vận chuyển hoàn tiền";
+
 /** Phiếu thu / chi được lập cùng lúc với đơn (khác với phiếu thu / trả nợ lập về sau) */
 export const isOrderEntry = (e: { category: string; saleId: string | null; purchaseId: string | null }) =>
   Boolean(e.saleId || e.purchaseId) && e.category !== "Thu nợ khách" && e.category !== "Trả nợ NCC";

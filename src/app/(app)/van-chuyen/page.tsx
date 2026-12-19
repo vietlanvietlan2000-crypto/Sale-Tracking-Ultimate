@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { num } from "@/lib/format";
+import { getI18n } from "@/lib/i18n-server";
+import { carrierDebts } from "@/lib/services";
+import { CarrierForm } from "@/components/EntityForms";
+import Filters from "@/components/Filters";
+import { Empty, PageHeader, Stat } from "@/components/ui";
+
+export default async function CarriersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const isAdmin = (await requireUser()).role === "ADMIN";
+  const { t, money } = await getI18n();
+  const { q = "", filter = "" } = await searchParams;
+  const [raw, debts] = await Promise.all([
+    prisma.carrier.findMany({
+      where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { code: { contains: q, mode: "insensitive" } }, { contact: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] } : {},
+      orderBy: { name: "asc" },
+    }),
+    carrierDebts(),
+  ]);
+  let rows = raw.map((c) => ({ ...c, openingDebt: num(c.openingDebt), debt: debts.get(c.id) ?? 0 }));
+  if (filter === "debt") rows = rows.filter((c) => c.debt > 0).sort((a, b) => b.debt - a.debt);
+  const owed = [...debts.values()].filter((d) => d > 0);
+  const totalDebt = owed.reduce((s, d) => s + d, 0);
+  return (
+    <>
+      <PageHeader title={t("Đối tác vận chuyển & công nợ")} subtitle={t("{n} đối tác", { n: rows.length })}>
+        {isAdmin && <CarrierForm />}
+      </PageHeader>
+      <Filters q={q} placeholder={t("Tên, mã, số điện thoại")}>
+        <div className="col-span-2"><label className="label">{t("Hiển thị")}</label><select name="filter" defaultValue={filter} className="input"><option value="">{t("Tất cả")}</option><option value="debt">{t("Còn nợ")}</option></select></div>
+      </Filters>
+      <div className="stats">
+        <Stat label={t("Tổng phải trả")} value={money(totalDebt)} tone={totalDebt ? "warn" : "default"} />
+        <Stat label={t("Đối tác mình đang nợ")} value={String(owed.length)} />
+      </div>
+      <div className="card overflow-x-auto">
+        {rows.length === 0 ? <Empty>{t("Chưa có đối tác vận chuyển.")}</Empty> : (
+          <table className="table stack table-hover">
+            <thead><tr><th>{t("Mã")}</th><th>{t("Đối tác vận chuyển")}</th><th>{t("Người liên hệ")}</th><th>{t("Điện thoại")}</th><th className="num">{t("Công nợ")}</th><th></th></tr></thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr key={c.id} className={c.active ? "" : "opacity-50"}>
+                  <td data-label={t("Mã")} className="text-muted">{c.code}</td>
+                  <td className="wide max-sm:order-first max-sm:text-base"><Link href={`/van-chuyen/${c.id}`} className="link">{c.name}</Link></td>
+                  <td data-label={t("Người liên hệ")}>{c.contact}</td>
+                  <td data-label={t("Điện thoại")}>{c.phone}</td>
+                  <td data-label={t("Công nợ")} className={`num font-medium ${c.debt > 0 ? "text-warn" : ""}`}>{money(c.debt)}</td>
+                  <td className="wide text-right">{isAdmin && <CarrierForm c={c} />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}

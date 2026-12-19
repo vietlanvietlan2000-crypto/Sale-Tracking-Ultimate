@@ -3,19 +3,22 @@ import { useState } from "react";
 import FormDialog, { Field } from "./FormDialog";
 import { submitCash } from "@/app/(app)/actions";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { CARRIER_PAY, CARRIER_REFUND } from "@/lib/format";
 import { useI18n } from "./I18nProvider";
 
 type Opt = { id: string; name: string; code: string };
 
-/** Hộp thoại lập phiếu thu / phiếu chi. Có thể khóa sẵn khách hàng hoặc NCC. */
+/** Hộp thoại lập phiếu thu / phiếu chi. Có thể khóa sẵn khách hàng, NCC hoặc đối tác vận chuyển. */
 export default function CashForm({
   type,
   categories,
   customers = [],
   suppliers = [],
+  carriers = [],
   today,
   fixedCustomer,
   fixedSupplier,
+  fixedCarrier,
   saleId,
   purchaseId,
   maxAmount,
@@ -28,9 +31,11 @@ export default function CashForm({
   categories: string[];
   customers?: Opt[];
   suppliers?: Opt[];
+  carriers?: Opt[];
   today: string;
   fixedCustomer?: Opt;
   fixedSupplier?: Opt;
+  fixedCarrier?: Opt;
   /** Thu / trả nợ đích danh cho một đơn */
   saleId?: string;
   purchaseId?: string;
@@ -43,7 +48,7 @@ export default function CashForm({
   const { t, tr } = useI18n();
   const [category, setCategory] = useState(defaultCategory ?? categories[0] ?? "");
   const isIn = type === "IN";
-  const partyKind = fixedCustomer ? "customer" : fixedSupplier ? "supplier" : category === "Thu nợ khách" || category === "Trả lại khách" ? "customer" : category === "Trả nợ NCC" || category === "NCC hoàn tiền" ? "supplier" : "";
+  const partyKind = fixedCustomer ? "customer" : fixedSupplier ? "supplier" : category === "Thu nợ khách" || category === "Trả lại khách" ? "customer" : category === "Trả nợ NCC" || category === "NCC hoàn tiền" ? "supplier" : category === CARRIER_PAY || category === CARRIER_REFUND ? "carrier" : "";
   return (
     <FormDialog
       trigger={trigger ?? (isIn ? <><ArrowDownLeft />{t("Phiếu thu")}</> : <><ArrowUpRight />{t("Phiếu chi")}</>)}
@@ -58,7 +63,7 @@ export default function CashForm({
         <Field label={t("Ngày")}><input type="date" name="date" defaultValue={today} className="input" required /></Field>
         <Field label={t("Số tiền")}><input type="number" name="amount" inputMode="decimal" min={saleId || purchaseId ? 0.01 : 1} step="any" max={maxAmount} defaultValue={defaultAmount || ""} className="input text-right" required /></Field>
         <Field label={t(isIn ? "Loại thu" : "Loại chi")}>
-          {fixedCustomer || fixedSupplier ? (
+          {fixedCustomer || fixedSupplier || fixedCarrier ? (
             <><input type="hidden" name="category" value={category} /><div className="input bg-raised">{tr(category)}</div></>
           ) : (
             <select name="category" className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -89,6 +94,18 @@ export default function CashForm({
               <select name="supplierId" className="input" required>
                 <option value="">{t("— Chọn nhà cung cấp —")}</option>
                 {suppliers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
+              </select>
+            )}
+          </Field>
+        )}
+        {partyKind === "carrier" && (
+          <Field label={t("Đối tác vận chuyển")} className="col-span-2">
+            {fixedCarrier ? (
+              <><input type="hidden" name="carrierId" value={fixedCarrier.id} /><div className="input bg-raised">{fixedCarrier.name}</div></>
+            ) : (
+              <select name="carrierId" className="input" required>
+                <option value="">{t("— Chọn đối tác —")}</option>
+                {carriers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
               </select>
             )}
           </Field>

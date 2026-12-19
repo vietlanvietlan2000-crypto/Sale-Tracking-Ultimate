@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.example
 
+# Cloudflare Tunnel: cấu hình (có token) và chương trình cloudflared tải về
+/tunnel.json
+/tools/
+
 # vercel
 .vercel
 

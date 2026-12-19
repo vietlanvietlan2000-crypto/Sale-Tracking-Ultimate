@@ -4,10 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireAdmin, requireUser } from "@/lib/auth";
-import { nextPartyCode } from "@/lib/codes";
-import { isOrderEntry, parseDay } from "@/lib/format";
+import { requireAdmin, requireUser, startSession } from "@/lib/auth";
+import { nextPartyCode, nextSku } from "@/lib/codes";
+import { isOrderEntry, num, parseDay } from "@/lib/format";
+import { passwordProblem } from "@/lib/password";
+import { clearAttempt, takeAttempt } from "@/lib/throttle";
 import {
+  addOrderShipment,
   cancelPurchase,
   cancelSale,
   createCashEntry,
@@ -16,8 +19,11 @@ import {
   getSettings,
   withTx,
 } from "@/lib/services";
+import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+/** created: bản ghi vừa tạo, để màn hình tạo đơn dùng ngay */
+export type Created = { product?: ProductOpt; party?: PartyOpt; carrier?: CarrierOpt };
+export type ActionState = { error?: string; ok?: string; created?: Created } | undefined;
 
 function errMsg(e: unknown) {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return "Mã này đã tồn tại, hãy dùng mã khác.";
@@ -42,13 +48,8 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
     const id = s(f, "id");
     const name = s(f, "name");
     if (!name) return { error: "Nhập tên sản phẩm." };
-    let sku = s(f, "sku");
-    if (!sku) {
-      const count = await prisma.product.count();
-      sku = "SP" + String(count + 1).padStart(4, "0");
-    }
+    const sku = s(f, "sku");
     const data = {
-      sku,
       name,
       barcode: s(f, "barcode") || null,
       category: s(f, "category"),
@@ -60,10 +61,15 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
       imageUrl: s(f, "imageUrl") || null,
       active: s(f, "active") !== "false",
     };
-    if (id) await prisma.product.update({ where: { id }, data });
-    else await prisma.product.create({ data: { ...data, stock: isAdmin ? n(f, "stock") : 0 } });
+    let created: Created | undefined;
+    if (id) await withTx(async (tx) => tx.product.update({ where: { id }, data: { ...data, sku: sku || (await nextSku(tx)) } }));
+    else {
+      const p = await withTx(async (tx) => tx.product.create({ data: { ...data, sku: sku || (await nextSku(tx)), stock: isAdmin ? n(f, "stock") : 0 } }));
+      // cost là giá nhập vừa gõ, chỉ để điền vào dòng của đơn mua; giá vốn trong kho do đơn mua cập nhật
+      created = { product: { id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: n(f, "cost"), stock: num(p.stock) } };
+    }
     refresh();
-    return { ok: "Đã lưu sản phẩm." };
+    return { ok: "Đã lưu sản phẩm.", created };
   } catch (e) {
     return { error: errMsg(e) };
   }
@@ -96,10 +102,14 @@ export async function saveCustomer(_: ActionState, f: FormData): Promise<ActionS
       note: s(f, "note"),
       active: s(f, "active") !== "false",
     };
+    let created: Created | undefined;
     if (id) await prisma.customer.update({ where: { id }, data: { ...data, code: s(f, "code") || undefined } });
-    else await withTx(async (tx) => tx.customer.create({ data: { ...data, code: s(f, "code") || (await nextPartyCode(tx, "KH")) } }));
+    else {
+      const c = await withTx(async (tx) => tx.customer.create({ data: { ...data, code: s(f, "code") || (await nextPartyCode(tx, "KH")) } }));
+      created = { party: { id: c.id, code: c.code, name: c.name, phone: c.phone, debt: num(c.openingDebt) } };
+    }
     refresh();
-    return { ok: "Đã lưu khách hàng." };
+    return { ok: "Đã lưu khách hàng.", created };
   } catch (e) {
     return { error: errMsg(e) };
   }
@@ -120,13 +130,64 @@ export async function saveSupplier(_: ActionState, f: FormData): Promise<ActionS
       note: s(f, "note"),
       active: s(f, "active") !== "false",
     };
+    let created: Created | undefined;
     if (id) await prisma.supplier.update({ where: { id }, data: { ...data, code: s(f, "code") || undefined } });
-    else await withTx(async (tx) => tx.supplier.create({ data: { ...data, code: s(f, "code") || (await nextPartyCode(tx, "NCC")) } }));
+    else {
+      const c = await withTx(async (tx) => tx.supplier.create({ data: { ...data, code: s(f, "code") || (await nextPartyCode(tx, "NCC")) } }));
+      created = { party: { id: c.id, code: c.code, name: c.name, phone: c.phone, debt: num(c.openingDebt) } };
+    }
     refresh();
-    return { ok: "Đã lưu nhà cung cấp." };
+    return { ok: "Đã lưu nhà cung cấp.", created };
   } catch (e) {
     return { error: errMsg(e) };
   }
+}
+
+/* ---------- Đối tác vận chuyển ---------- */
+export async function saveCarrier(_: ActionState, f: FormData): Promise<ActionState> {
+  await requireAdmin();
+  try {
+    const id = s(f, "id");
+    const name = s(f, "name");
+    if (!name) return { error: "Nhập tên đối tác vận chuyển." };
+    const data = {
+      name,
+      contact: s(f, "contact"),
+      phone: s(f, "phone"),
+      address: s(f, "address"),
+      note: s(f, "note"),
+      active: s(f, "active") !== "false",
+      ...(f.has("openingDebt") ? { openingDebt: n(f, "openingDebt") } : {}),
+    };
+    let created: Created | undefined;
+    if (id) await prisma.carrier.update({ where: { id }, data: { ...data, code: s(f, "code") || undefined } });
+    else {
+      const c = await withTx(async (tx) => tx.carrier.create({ data: { ...data, code: s(f, "code") || (await nextPartyCode(tx, "VC")) } }));
+      created = { carrier: { id: c.id, name: c.name, code: c.code } };
+    }
+    refresh();
+    return { ok: "Đã lưu đối tác vận chuyển.", created };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+/** Thêm phí vận chuyển cho đơn đã lưu */
+export async function addShipment(_: ActionState, f: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    await addOrderShipment({ saleId: s(f, "saleId") || null, purchaseId: s(f, "purchaseId") || null, carrierId: s(f, "carrierId"), fee: n(f, "fee"), userName: user.name });
+    refresh();
+    return { ok: "Đã thêm phí vận chuyển." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function deleteShipment(id: string) {
+  await requireAdmin();
+  await prisma.shipment.deleteMany({ where: { id } });
+  refresh();
 }
 
 /* ---------- Đơn bán / đơn mua ---------- */
@@ -141,7 +202,11 @@ export type OrderPayload = {
   dueDate: string;
   note: string;
   updateCost?: boolean;
+  /** Trang tạo đơn mở từ bản cũ của app không gửi mục này */
+  shipments?: { carrierId: string; fee: number }[];
 };
+
+const shipmentsOf = (p: OrderPayload) => (p.shipments ?? []).map((x) => ({ carrierId: String(x.carrierId), fee: Number(x.fee) }));
 
 export async function submitSale(p: OrderPayload): Promise<ActionState> {
   const user = await requireUser();
@@ -159,6 +224,7 @@ export async function submitSale(p: OrderPayload): Promise<ActionState> {
       dueDate: optDay(p.dueDate),
       note: p.note.trim(),
       allowNegativeStock: settings.allowNegativeStock,
+      shipments: shipmentsOf(p),
       userName: user.name,
     });
     id = sale.id;
@@ -188,6 +254,7 @@ export async function submitPurchase(p: OrderPayload): Promise<ActionState> {
       dueDate: optDay(p.dueDate),
       note: p.note.trim(),
       updateCost: p.updateCost !== false,
+      shipments: shipmentsOf(p),
       userName: user.name,
     });
     id = purchase.id;
@@ -217,6 +284,7 @@ export async function submitCash(_: ActionState, f: FormData): Promise<ActionSta
       category: s(f, "category"),
       customerId: s(f, "customerId") || null,
       supplierId: s(f, "supplierId") || null,
+      carrierId: s(f, "carrierId") || null,
       saleId: s(f, "saleId") || null,
       purchaseId: s(f, "purchaseId") || null,
       note: s(f, "note"),
@@ -257,7 +325,8 @@ export async function saveUser(_: ActionState, f: FormData): Promise<ActionState
     const password = s(f, "password");
     if (!/^[a-z0-9._-]{3,}$/.test(username)) return { error: "Tên đăng nhập tối thiểu 3 ký tự, không dấu, không khoảng trắng." };
     const existing = await prisma.user.findUnique({ where: { username } });
-    if (!existing && password.length < 6) return { error: "Mật khẩu tối thiểu 6 ký tự." };
+    const problem = !existing || password ? passwordProblem(password, username) : null;
+    if (problem) return { error: problem };
     const data = {
       name: s(f, "name") || username,
       role: s(f, "role") === "ADMIN" ? ("ADMIN" as const) : ("STAFF" as const),
@@ -265,7 +334,10 @@ export async function saveUser(_: ActionState, f: FormData): Promise<ActionState
       ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
     };
     if (existing?.id === me.id && (data.role !== "ADMIN" || !data.active)) return { error: "Không thể tự khóa hoặc tự bỏ quyền Quản trị của chính mình." };
-    if (existing) await prisma.user.update({ where: { username }, data });
+    if (existing) {
+      const updated = await prisma.user.update({ where: { username }, data: { ...data, ...(password ? { sessionVersion: { increment: 1 } } : {}) } });
+      if (password && updated.id === me.id) await startSession(updated);
+    }
     else await prisma.user.create({ data: { ...data, username, passwordHash: data.passwordHash! } });
     refresh();
     return { ok: existing ? "Đã cập nhật tài khoản." : "Đã tạo tài khoản." };
@@ -278,11 +350,17 @@ export async function changePassword(_: ActionState, f: FormData): Promise<Actio
   const user = await requireUser();
   const current = s(f, "current");
   const next = s(f, "next");
-  if (next.length < 6) return { error: "Mật khẩu mới tối thiểu 6 ký tự." };
+  const problem = passwordProblem(next, user.username);
+  if (problem) return { error: problem };
+  const limits = [{ key: `change:${user.id}`, max: 5 }];
+  const wait = await takeAttempt(limits);
+  if (wait) return { error: `Nhập sai quá nhiều lần. Thử lại sau ${wait} phút.` };
   const u = await prisma.user.findUnique({ where: { id: user.id } });
   if (!u || !(await bcrypt.compare(current, u.passwordHash))) return { error: "Mật khẩu hiện tại không đúng." };
-  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(next, 10) } });
-  return { ok: "Đã đổi mật khẩu." };
+  const updated = await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(next, 10), sessionVersion: { increment: 1 } } });
+  await clearAttempt(limits);
+  await startSession(updated);
+  return { ok: "Đã đổi mật khẩu. Các máy khác đang dùng tài khoản này đã bị đăng xuất." };
 }
 
 /* ---------- Nhập dữ liệu từ app cũ ---------- */

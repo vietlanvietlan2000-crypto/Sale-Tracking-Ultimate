@@ -2,16 +2,25 @@ import "server-only";
 import { prisma } from "./db";
 import { num } from "./format";
 import { customerDebts, supplierDebts } from "./services";
-import type { PartyOpt, ProductOpt } from "@/components/OrderForm";
+import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
 export async function productOptions(): Promise<ProductOpt[]> {
   const rows = await prisma.product.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   return rows.map((p) => ({ id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: num(p.cost), stock: num(p.stock) }));
 }
 
+export async function productCategories(): Promise<string[]> {
+  const rows = await prisma.product.findMany({ where: { category: { not: "" } }, distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } });
+  return rows.map((r) => r.category);
+}
+
 export async function customerOptions(): Promise<PartyOpt[]> {
   const [rows, debts] = await Promise.all([prisma.customer.findMany({ where: { active: true }, orderBy: { name: "asc" } }), customerDebts()]);
   return rows.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, debt: debts.get(c.id) ?? 0 }));
+}
+
+export async function carrierOptions(): Promise<CarrierOpt[]> {
+  return prisma.carrier.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true } });
 }
 
 export async function supplierOptions(): Promise<PartyOpt[]> {

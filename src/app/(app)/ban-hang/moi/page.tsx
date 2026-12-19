@@ -1,17 +1,19 @@
 import OrderForm from "@/components/OrderForm";
 import { PageHeader } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
 import { isoDay } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
-import { customerOptions, productOptions } from "@/lib/options";
+import { carrierOptions, customerOptions, productCategories, productOptions } from "@/lib/options";
+import { getSettings } from "@/lib/services";
 import { submitSale } from "../../actions";
 
 export default async function NewSalePage() {
   const { t } = await getI18n();
-  const [products, parties] = await Promise.all([productOptions(), customerOptions()]);
+  const [user, products, parties, carriers, categories, settings] = await Promise.all([requireUser(), productOptions(), customerOptions(), carrierOptions(), productCategories(), getSettings()]);
   return (
     <>
       <PageHeader title={t("Tạo đơn bán")} />
-      <OrderForm mode="sale" products={products.map((p) => ({ ...p, cost: 0 }))} parties={parties} today={isoDay()} submit={submitSale} />
+      <OrderForm mode="sale" products={products.map((p) => ({ ...p, cost: 0 }))} parties={parties} carriers={carriers} categories={categories} isAdmin={user.role === "ADMIN"} allowNegativeStock={settings.allowNegativeStock} today={isoDay()} submit={submitSale} />
     </>
   );
 }

@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/i18n-server";
 import { getSettings, salePayments, remainingOf, sumPaid } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
 import CashForm from "@/components/CashForm";
+import OrderShipping from "@/components/OrderShipping";
 import PaymentHistory from "@/components/PaymentHistory";
 import PrintButton from "@/components/PrintButton";
 import { PageHeader, StatusBadge } from "@/components/ui";
@@ -17,7 +18,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
   const { t, money, qty } = await getI18n();
   const { id } = await params;
   const [sale, settings, user, allPayments] = await Promise.all([
-    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } } } }),
+    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     salePayments([id]),
@@ -27,6 +28,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
   const paid = sumPaid(payments);
   const remaining = sale.status === "COMPLETED" ? remainingOf(sale.total, payments) : 0;
   const profit = sale.items.reduce((s, i) => s + num(i.quantity) * (num(i.price) - num(i.cost)), 0) - num(sale.discount);
+  const shipping = sale.shipments.reduce((s, x) => s + num(x.fee), 0);
   return (
     <>
       <PageHeader title={sale.code}>
@@ -37,7 +39,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
           <CashForm key={remaining} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={{ id: sale.customer.id, name: sale.customer.name, code: sale.customer.code }} saleId={sale.id} maxAmount={remaining} defaultCategory="Thu nợ khách" defaultAmount={remaining} trigger={<><HandCoins />{t("Thu tiền")}</>} triggerClass="btn btn-primary" />
         )}
         {user?.role === "ADMIN" && sale.status === "COMPLETED" && (
-          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu của đơn sẽ bị xóa.")}>{t("Hủy đơn")}</ActionButton>
+          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>
         )}
       </PageHeader>
 
@@ -89,7 +91,9 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       <div className="no-print card card-pad mx-auto mt-4 max-w-3xl text-sm">
           <div className="card-title mb-2">{t("Thông tin nội bộ")}</div>
-          {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận gộp")}</span><span className="font-medium">{money(profit)}</span></div>}
+          <OrderShipping shipments={sale.shipments} order={{ saleId: sale.id }} editable={sale.status === "COMPLETED"} isAdmin={user?.role === "ADMIN"} />
+          {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận gộp")}</span><span className="font-medium tabular-nums">{money(profit)}</span></div>}
+          {user?.role === "ADMIN" && shipping > 0 && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận sau phí vận chuyển")}</span><span className={`font-medium tabular-nums ${profit < shipping ? "text-bad" : "text-good"}`}>{money(profit - shipping)}</span></div>}
           <div className="flex justify-between"><span className="text-muted">{t("Người tạo")}</span><span>{sale.createdBy ?? "—"}</span></div>
       </div>
     </>

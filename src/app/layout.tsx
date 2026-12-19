@@ -14,6 +14,7 @@ import { getI18n } from "@/lib/i18n-server";
 export const metadata: Metadata = {
   title: "Sale Tracking Ultimate",
   description: "Quản lý bán hàng, nhập hàng, sổ quỹ và công nợ",
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#ffffff" }, { media: "(prefers-color-scheme: dark)", color: "#080c16" }] };

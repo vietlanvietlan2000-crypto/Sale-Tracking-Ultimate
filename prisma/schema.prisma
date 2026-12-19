@@ -35,7 +35,16 @@ model User {
   passwordHash String
   role         Role     @default(STAFF)
   active       Boolean  @default(true)
+  /// Đổi mật khẩu thì tăng lên 1 để các phiên đăng nhập cũ hết hiệu lực
+  sessionVersion Int    @default(0)
   createdAt    DateTime @default(now())
+}
+
+/// Số lần nhập mật khẩu gần đây, dùng để chặn dò mật khẩu
+model LoginAttempt {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime @db.Timestamptz(3)
 }
 
 model Product {
@@ -92,6 +101,42 @@ model Supplier {
   cashEntries CashEntry[]
 }
 
+/// Đối tác vận chuyển
+model Carrier {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  /// Người liên hệ
+  contact     String   @default("")
+  phone       String   @default("")
+  address     String   @default("")
+  openingDebt Decimal  @default(0) @db.Decimal(15, 2)
+  active      Boolean  @default(true)
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  shipments   Shipment[]
+  cashEntries CashEntry[]
+}
+
+/// Phí vận chuyển của một đơn bán hoặc đơn mua. Là chi phí kinh doanh, tính theo ngày của đơn.
+model Shipment {
+  id         String    @id @default(cuid())
+  carrierId  String
+  carrier    Carrier   @relation(fields: [carrierId], references: [id])
+  saleId     String?
+  sale       Sale?     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  purchaseId String?
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  fee        Decimal   @db.Decimal(15, 2)
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([carrierId])
+  @@index([saleId])
+  @@index([purchaseId])
+}
+
 /// Đơn bán hàng
 model Sale {
   id         String      @id @default(cuid())
@@ -112,6 +157,7 @@ model Sale {
 
   items       SaleItem[]
   cashEntries CashEntry[]
+  shipments   Shipment[]
 
   @@index([date])
 }
@@ -144,6 +190,7 @@ model Purchase {
 
   items       PurchaseItem[]
   cashEntries CashEntry[]
+  shipments   Shipment[]
 
   @@index([date])
 }
@@ -172,6 +219,8 @@ model CashEntry {
   customer   Customer? @relation(fields: [customerId], references: [id])
   supplierId String?
   supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  carrierId  String?
+  carrier    Carrier?  @relation(fields: [carrierId], references: [id])
   saleId     String?
   sale       Sale?     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   purchaseId String?

@@ -1,22 +1,28 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { num } from "./format";
+import { CARRIER_PAY, num } from "./format";
+import { liveShipment } from "./services";
 
 /** Các loại phiếu chi KHÔNG phải chi phí kinh doanh (là thanh toán hàng / công nợ) */
-export const NON_EXPENSE = ["Nhập hàng", "Trả nợ NCC", "Trả lại khách"];
+export const NON_EXPENSE = ["Nhập hàng", "Trả nợ NCC", "Trả lại khách", CARRIER_PAY];
+
+/** Phí vận chuyển ghi trên các đơn bán và đơn mua, tính là chi phí vào ngày của đơn dù đã trả đối tác hay chưa */
+const ORDER_SHIPPING = "Vận chuyển theo đơn";
 
 export async function profitSummary(range: { gte: Date; lt: Date }) {
-  const [sales, cogs, expenses] = await Promise.all([
+  const [sales, cogs, paidOut, shipping] = await Promise.all([
     prisma.sale.aggregate({ where: { status: "COMPLETED", date: range }, _sum: { subtotal: true, discount: true, total: true }, _count: true }),
     prisma.$queryRaw<{ cogs: Prisma.Decimal | null }[]>`
       SELECT SUM(i.quantity * i.cost) AS cogs FROM "SaleItem" i JOIN "Sale" s ON s.id = i."saleId"
       WHERE s.status = 'COMPLETED' AND s.date >= ${range.gte} AND s.date < ${range.lt}`,
     prisma.cashEntry.groupBy({ by: ["category"], where: { type: "OUT", date: range, category: { notIn: NON_EXPENSE } }, _sum: { amount: true } }),
+    prisma.shipment.aggregate({ where: liveShipment(range), _sum: { fee: true } }),
   ]);
   const revenue = num(sales._sum.total);
   const costOfGoods = num(cogs[0]?.cogs);
-  const expenseTotal = expenses.reduce((s, e) => s + num(e._sum.amount), 0);
+  const expenses = [...paidOut.map((e) => ({ category: e.category, amount: num(e._sum.amount) })), { category: ORDER_SHIPPING, amount: num(shipping._sum.fee) }].filter((e) => e.amount);
+  const expenseTotal = expenses.reduce((s, e) => s + e.amount, 0);
   return {
     orders: sales._count,
     gross: num(sales._sum.subtotal),
@@ -24,7 +30,7 @@ export async function profitSummary(range: { gte: Date; lt: Date }) {
     revenue,
     costOfGoods,
     grossProfit: revenue - costOfGoods,
-    expenses: expenses.map((e) => ({ category: e.category, amount: num(e._sum.amount) })).sort((a, b) => b.amount - a.amount),
+    expenses: expenses.sort((a, b) => b.amount - a.amount),
     expenseTotal,
     netProfit: revenue - costOfGoods - expenseTotal,
   };

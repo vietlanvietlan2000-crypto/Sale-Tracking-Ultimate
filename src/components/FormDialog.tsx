@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./I18nProvider";
 import { useFormAction } from "./useFormAction";
-import type { ActionState } from "@/app/(app)/actions";
+import type { ActionState, Created } from "@/app/(app)/actions";
 
 /** Nút mở hộp thoại chứa form gửi tới server action; tự đóng khi lưu thành công */
 export default function FormDialog({
@@ -13,6 +13,8 @@ export default function FormDialog({
   children,
   submitLabel,
   triggerClass = "btn btn-primary",
+  triggerRef,
+  onCreated,
 }: {
   trigger: React.ReactNode;
   title: string;
@@ -20,17 +22,26 @@ export default function FormDialog({
   children: React.ReactNode;
   submitLabel?: string;
   triggerClass?: string;
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  /** Gọi sau khi tạo xong và hộp thoại đã đóng */
+  onCreated?: (created: Created) => void;
 }) {
   const { t, tr } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const [key, setKey] = useState(0);
   const { state, onSubmit, pending } = useFormAction(action);
+  const created = useRef(onCreated);
   useEffect(() => {
-    if (state?.ok) ref.current?.close();
+    created.current = onCreated;
+  });
+  useEffect(() => {
+    if (!state?.ok) return;
+    ref.current?.close();
+    if (state.created) created.current?.(state.created);
   }, [state]);
   return (
     <>
-      <button type="button" className={triggerClass} onClick={() => { setKey((k) => k + 1); ref.current?.showModal(); }}>
+      <button ref={triggerRef} type="button" className={triggerClass} onClick={() => { setKey((k) => k + 1); ref.current?.showModal(); }}>
         {trigger}
       </button>
       <dialog ref={ref} className="sheet">
