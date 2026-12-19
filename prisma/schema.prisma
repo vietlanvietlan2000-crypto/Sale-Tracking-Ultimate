@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum OrderStatus {
+  COMPLETED
+  CANCELLED
+}
+
+enum CashType {
+  IN
+  OUT
+}
+
+enum PayMethod {
+  CASH
+  BANK
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(STAFF)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+model Product {
+  id        String   @id @default(cuid())
+  sku       String   @unique
+  barcode   String?
+  name      String
+  category  String   @default("")
+  unit      String   @default("cái")
+  cost      Decimal  @default(0) @db.Decimal(15, 2)
+  price     Decimal  @default(0) @db.Decimal(15, 2)
+  stock     Decimal  @default(0) @db.Decimal(15, 3)
+  minStock  Decimal  @default(0) @db.Decimal(15, 3)
+  imageUrl  String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  saleItems     SaleItem[]
+  purchaseItems PurchaseItem[]
+
+  @@index([barcode])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  phone       String   @default("")
+  address     String   @default("")
+  creditLimit Decimal  @default(0) @db.Decimal(15, 2)
+  openingDebt Decimal  @default(0) @db.Decimal(15, 2)
+  active      Boolean  @default(true)
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  sales       Sale[]
+  cashEntries CashEntry[]
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  phone       String   @default("")
+  address     String   @default("")
+  taxCode     String   @default("")
+  openingDebt Decimal  @default(0) @db.Decimal(15, 2)
+  active      Boolean  @default(true)
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  purchases   Purchase[]
+  cashEntries CashEntry[]
+}
+
+/// Đơn bán hàng
+model Sale {
+  id         String      @id @default(cuid())
+  code       String      @unique
+  date       DateTime
+  customerId String?
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  /// Tên khách lẻ khi không chọn khách hàng
+  guestName  String      @default("")
+  subtotal   Decimal     @db.Decimal(15, 2)
+  discount   Decimal     @default(0) @db.Decimal(15, 2)
+  total      Decimal     @db.Decimal(15, 2)
+  dueDate    DateTime?
+  note       String      @default("")
+  status     OrderStatus @default(COMPLETED)
+  createdBy  String?
+  createdAt  DateTime    @default(now())
+
+  items       SaleItem[]
+  cashEntries CashEntry[]
+
+  @@index([date])
+}
+
+model SaleItem {
+  id        String  @id @default(cuid())
+  saleId    String
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Decimal @db.Decimal(15, 3)
+  price     Decimal @db.Decimal(15, 2)
+  /// Giá vốn tại thời điểm bán, dùng tính lợi nhuận
+  cost      Decimal @db.Decimal(15, 2)
+}
+
+/// Đơn mua / phiếu nhập hàng
+model Purchase {
+  id         String      @id @default(cuid())
+  code       String      @unique
+  date       DateTime
+  supplierId String?
+  supplier   Supplier?   @relation(fields: [supplierId], references: [id])
+  total      Decimal     @db.Decimal(15, 2)
+  dueDate    DateTime?
+  note       String      @default("")
+  status     OrderStatus @default(COMPLETED)
+  createdBy  String?
+  createdAt  DateTime    @default(now())
+
+  items       PurchaseItem[]
+  cashEntries CashEntry[]
+
+  @@index([date])
+}
+
+model PurchaseItem {
+  id         String   @id @default(cuid())
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  quantity   Decimal  @db.Decimal(15, 3)
+  cost       Decimal  @db.Decimal(15, 2)
+}
+
+/// Sổ quỹ: mọi khoản thu / chi (tiền bán hàng, thu nợ, trả NCC, chi phí...)
+model CashEntry {
+  id         String    @id @default(cuid())
+  code       String    @unique
+  date       DateTime
+  type       CashType
+  amount     Decimal   @db.Decimal(15, 2)
+  method     PayMethod @default(CASH)
+  /// Ví dụ: Bán hàng, Thu nợ, Nhập hàng, Trả nợ NCC, Tiền thuê, Lương...
+  category   String
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  saleId     String?
+  sale       Sale?     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  purchaseId String?
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  note       String    @default("")
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([date])
+}
+
+model Setting {
+  key   String @id
+  value String
+}

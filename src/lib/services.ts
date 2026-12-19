@@ -1,0 +1,306 @@
+import "server-only";
+import { Prisma, type PayMethod } from "@prisma/client";
+import { prisma } from "./db";
+import { nextCode } from "./codes";
+import { num } from "./format";
+
+type Tx = Prisma.TransactionClient;
+
+/** Chạy giao dịch, thử lại nếu trùng mã chứng từ do hai người lưu cùng lúc */
+export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(fn, { isolationLevel: "Serializable", timeout: 20000 });
+    } catch (e) {
+      const retry =
+        e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2034");
+      if (!retry || attempt >= 3) throw e;
+    }
+  }
+}
+
+export type LineInput = { productId: string; quantity: number; price: number };
+
+export type SaleInput = {
+  date: Date;
+  customerId: string | null;
+  guestName: string;
+  items: LineInput[];
+  discount: number;
+  paid: number;
+  method: PayMethod;
+  dueDate: Date | null;
+  note: string;
+  allowNegativeStock: boolean;
+  userName: string;
+};
+
+export async function createSale(input: SaleInput) {
+  if (!input.items.length) throw new Error("Đơn bán phải có ít nhất một sản phẩm.");
+  const subtotal = input.items.reduce((s, i) => s + i.quantity * i.price, 0);
+  const discount = Math.min(Math.max(input.discount, 0), subtotal);
+  const total = subtotal - discount;
+  if (input.paid < 0) throw new Error("Số tiền thanh toán không hợp lệ.");
+  if (input.paid > total) throw new Error("Số tiền khách trả lớn hơn tổng đơn.");
+  if (!input.customerId && input.paid < total) throw new Error("Khách lẻ phải thanh toán đủ. Hãy chọn khách hàng để ghi nợ.");
+
+  return withTx(async (tx) => {
+    const products = await tx.product.findMany({ where: { id: { in: input.items.map((i) => i.productId) } } });
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const need = new Map<string, number>();
+    for (const i of input.items) {
+      if (!byId.has(i.productId)) throw new Error("Có sản phẩm không tồn tại.");
+      if (!(i.quantity > 0)) throw new Error("Số lượng phải lớn hơn 0.");
+      if (i.price < 0) throw new Error("Đơn giá không hợp lệ.");
+      need.set(i.productId, (need.get(i.productId) ?? 0) + i.quantity);
+    }
+    if (!input.allowNegativeStock) {
+      for (const [pid, q] of need) {
+        const p = byId.get(pid)!;
+        if (num(p.stock) < q) throw new Error(`"${p.name}" chỉ còn ${num(p.stock)} ${p.unit} trong kho.`);
+      }
+    }
+
+    const code = await nextCode(tx, "BH", input.date);
+    const sale = await tx.sale.create({
+      data: {
+        code,
+        date: input.date,
+        customerId: input.customerId,
+        guestName: input.guestName,
+        subtotal,
+        discount,
+        total,
+        dueDate: input.dueDate,
+        note: input.note,
+        createdBy: input.userName,
+        items: {
+          create: input.items.map((i) => ({
+            productId: i.productId,
+            quantity: i.quantity,
+            price: i.price,
+            cost: byId.get(i.productId)!.cost,
+          })),
+        },
+      },
+    });
+    for (const [pid, q] of need) {
+      await tx.product.update({ where: { id: pid }, data: { stock: { decrement: q } } });
+    }
+    if (input.paid > 0) {
+      await tx.cashEntry.create({
+        data: {
+          code: await nextCode(tx, "PT", input.date),
+          date: input.date,
+          type: "IN",
+          amount: input.paid,
+          method: input.method,
+          category: "Bán hàng",
+          customerId: input.customerId,
+          saleId: sale.id,
+          note: `Thu tiền đơn ${code}`,
+          createdBy: input.userName,
+        },
+      });
+    }
+    return sale;
+  });
+}
+
+/** Hủy đơn bán: trả hàng về kho, xóa các phiếu thu gắn với đơn */
+export async function cancelSale(id: string) {
+  return withTx(async (tx) => {
+    const sale = await tx.sale.findUnique({ where: { id }, include: { items: true } });
+    if (!sale) throw new Error("Không tìm thấy đơn bán.");
+    if (sale.status === "CANCELLED") return sale;
+    for (const i of sale.items) {
+      await tx.product.update({ where: { id: i.productId }, data: { stock: { increment: i.quantity } } });
+    }
+    await tx.cashEntry.deleteMany({ where: { saleId: id } });
+    return tx.sale.update({ where: { id }, data: { status: "CANCELLED" } });
+  });
+}
+
+export type PurchaseInput = {
+  date: Date;
+  supplierId: string | null;
+  items: { productId: string; quantity: number; cost: number }[];
+  paid: number;
+  method: PayMethod;
+  dueDate: Date | null;
+  note: string;
+  updateCost: boolean;
+  userName: string;
+};
+
+export async function createPurchase(input: PurchaseInput) {
+  if (!input.items.length) throw new Error("Đơn mua phải có ít nhất một sản phẩm.");
+  const total = input.items.reduce((s, i) => s + i.quantity * i.cost, 0);
+  if (input.paid < 0 || input.paid > total) throw new Error("Số tiền thanh toán không hợp lệ.");
+  if (!input.supplierId && input.paid < total) throw new Error("Hãy chọn nhà cung cấp để ghi nợ phần chưa trả.");
+
+  return withTx(async (tx) => {
+    const products = await tx.product.findMany({ where: { id: { in: input.items.map((i) => i.productId) } } });
+    const byId = new Map(products.map((p) => [p.id, p]));
+    for (const i of input.items) {
+      if (!byId.has(i.productId)) throw new Error("Có sản phẩm không tồn tại.");
+      if (!(i.quantity > 0)) throw new Error("Số lượng phải lớn hơn 0.");
+      if (i.cost < 0) throw new Error("Giá nhập không hợp lệ.");
+    }
+    const code = await nextCode(tx, "PN", input.date);
+    const purchase = await tx.purchase.create({
+      data: {
+        code,
+        date: input.date,
+        supplierId: input.supplierId,
+        total,
+        dueDate: input.dueDate,
+        note: input.note,
+        createdBy: input.userName,
+        items: { create: input.items.map((i) => ({ productId: i.productId, quantity: i.quantity, cost: i.cost })) },
+      },
+    });
+    for (const i of input.items) {
+      const p = byId.get(i.productId)!;
+      if (input.updateCost) {
+        // Giá vốn bình quân gia quyền
+        const oldStock = Math.max(num(p.stock), 0);
+        const newStock = oldStock + i.quantity;
+        const avg = newStock > 0 ? (oldStock * num(p.cost) + i.quantity * i.cost) / newStock : i.cost;
+        p.cost = new Prisma.Decimal(Math.round(avg));
+        p.stock = new Prisma.Decimal(num(p.stock) + i.quantity);
+        await tx.product.update({ where: { id: p.id }, data: { stock: { increment: i.quantity }, cost: p.cost } });
+      } else {
+        await tx.product.update({ where: { id: p.id }, data: { stock: { increment: i.quantity } } });
+      }
+    }
+    if (input.paid > 0) {
+      await tx.cashEntry.create({
+        data: {
+          code: await nextCode(tx, "PC", input.date),
+          date: input.date,
+          type: "OUT",
+          amount: input.paid,
+          method: input.method,
+          category: "Nhập hàng",
+          supplierId: input.supplierId,
+          purchaseId: purchase.id,
+          note: `Trả tiền đơn ${code}`,
+          createdBy: input.userName,
+        },
+      });
+    }
+    return purchase;
+  });
+}
+
+export async function cancelPurchase(id: string) {
+  return withTx(async (tx) => {
+    const p = await tx.purchase.findUnique({ where: { id }, include: { items: true } });
+    if (!p) throw new Error("Không tìm thấy đơn mua.");
+    if (p.status === "CANCELLED") return p;
+    for (const i of p.items) {
+      await tx.product.update({ where: { id: i.productId }, data: { stock: { decrement: i.quantity } } });
+    }
+    await tx.cashEntry.deleteMany({ where: { purchaseId: id } });
+    return tx.purchase.update({ where: { id }, data: { status: "CANCELLED" } });
+  });
+}
+
+export type CashInput = {
+  date: Date;
+  type: "IN" | "OUT";
+  amount: number;
+  method: PayMethod;
+  category: string;
+  customerId: string | null;
+  supplierId: string | null;
+  note: string;
+  userName: string;
+};
+
+export async function createCashEntry(input: CashInput) {
+  if (!(input.amount > 0)) throw new Error("Số tiền phải lớn hơn 0.");
+  if (!input.category.trim()) throw new Error("Hãy chọn loại thu/chi.");
+  return withTx(async (tx) =>
+    tx.cashEntry.create({
+      data: {
+        code: await nextCode(tx, input.type === "IN" ? "PT" : "PC", input.date),
+        date: input.date,
+        type: input.type,
+        amount: input.amount,
+        method: input.method,
+        category: input.category.trim(),
+        customerId: input.customerId,
+        supplierId: input.supplierId,
+        note: input.note,
+        createdBy: input.userName,
+      },
+    }),
+  );
+}
+
+/**
+ * Công nợ khách hàng = nợ đầu kỳ + tổng đơn bán (chưa hủy) − tiền đã thu từ khách
+ *   (phiếu thu gắn khách) + tiền đã chi trả lại khách (phiếu chi gắn khách).
+ */
+export async function customerDebts(ids?: string[]) {
+  const where = ids ? { id: { in: ids } } : {};
+  const [customers, sales, cash] = await Promise.all([
+    prisma.customer.findMany({ where, select: { id: true, openingDebt: true } }),
+    prisma.sale.groupBy({ by: ["customerId"], where: { status: "COMPLETED", customerId: ids ? { in: ids } : { not: null } }, _sum: { total: true } }),
+    prisma.cashEntry.groupBy({ by: ["customerId", "type"], where: { customerId: ids ? { in: ids } : { not: null } }, _sum: { amount: true } }),
+  ]);
+  const map = new Map<string, number>(customers.map((c) => [c.id, num(c.openingDebt)]));
+  for (const s of sales) if (s.customerId) map.set(s.customerId, (map.get(s.customerId) ?? 0) + num(s._sum.total));
+  for (const c of cash) {
+    if (!c.customerId) continue;
+    const sign = c.type === "IN" ? -1 : 1;
+    map.set(c.customerId, (map.get(c.customerId) ?? 0) + sign * num(c._sum.amount));
+  }
+  return map;
+}
+
+/** Công nợ phải trả NCC = nợ đầu kỳ + tổng đơn mua − tiền đã chi cho NCC + tiền NCC hoàn lại */
+export async function supplierDebts(ids?: string[]) {
+  const where = ids ? { id: { in: ids } } : {};
+  const [suppliers, purchases, cash] = await Promise.all([
+    prisma.supplier.findMany({ where, select: { id: true, openingDebt: true } }),
+    prisma.purchase.groupBy({ by: ["supplierId"], where: { status: "COMPLETED", supplierId: ids ? { in: ids } : { not: null } }, _sum: { total: true } }),
+    prisma.cashEntry.groupBy({ by: ["supplierId", "type"], where: { supplierId: ids ? { in: ids } : { not: null } }, _sum: { amount: true } }),
+  ]);
+  const map = new Map<string, number>(suppliers.map((s) => [s.id, num(s.openingDebt)]));
+  for (const p of purchases) if (p.supplierId) map.set(p.supplierId, (map.get(p.supplierId) ?? 0) + num(p._sum.total));
+  for (const c of cash) {
+    if (!c.supplierId) continue;
+    const sign = c.type === "OUT" ? -1 : 1;
+    map.set(c.supplierId, (map.get(c.supplierId) ?? 0) + sign * num(c._sum.amount));
+  }
+  return map;
+}
+
+/** Số tiền đã thu cho từng đơn bán */
+export async function salePaidMap(saleIds: string[]) {
+  const rows = await prisma.cashEntry.groupBy({ by: ["saleId"], where: { saleId: { in: saleIds }, type: "IN" }, _sum: { amount: true } });
+  return new Map(rows.map((r) => [r.saleId!, num(r._sum.amount)]));
+}
+
+export async function purchasePaidMap(ids: string[]) {
+  const rows = await prisma.cashEntry.groupBy({ by: ["purchaseId"], where: { purchaseId: { in: ids }, type: "OUT" }, _sum: { amount: true } });
+  return new Map(rows.map((r) => [r.purchaseId!, num(r._sum.amount)]));
+}
+
+export async function getSettings() {
+  const rows = await prisma.setting.findMany();
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return {
+    shopName: s.shopName ?? "Cửa hàng của tôi",
+    shopPhone: s.shopPhone ?? "",
+    shopAddress: s.shopAddress ?? "",
+    invoiceFooter: s.invoiceFooter ?? "Cảm ơn quý khách!",
+    allowNegativeStock: s.allowNegativeStock === "true",
+    expenseCategories: (s.expenseCategories ?? "Tiền thuê,Lương nhân viên,Điện nước,Vận chuyển,Marketing,Khác")
+      .split(",").map((x) => x.trim()).filter(Boolean),
+    incomeCategories: (s.incomeCategories ?? "Góp vốn,Thu khác").split(",").map((x) => x.trim()).filter(Boolean),
+  };
+}

@@ -1,0 +1,31 @@
+import "server-only";
+import { prisma } from "./db";
+import { num } from "./format";
+import { customerDebts, supplierDebts } from "./services";
+import type { PartyOpt, ProductOpt } from "@/components/OrderForm";
+
+export async function productOptions(): Promise<ProductOpt[]> {
+  const rows = await prisma.product.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  return rows.map((p) => ({ id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: num(p.cost), stock: num(p.stock) }));
+}
+
+export async function customerOptions(): Promise<PartyOpt[]> {
+  const [rows, debts] = await Promise.all([prisma.customer.findMany({ where: { active: true }, orderBy: { name: "asc" } }), customerDebts()]);
+  return rows.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, debt: debts.get(c.id) ?? 0 }));
+}
+
+export async function supplierOptions(): Promise<PartyOpt[]> {
+  const [rows, debts] = await Promise.all([prisma.supplier.findMany({ where: { active: true }, orderBy: { name: "asc" } }), supplierDebts()]);
+  return rows.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, debt: debts.get(c.id) ?? 0 }));
+}
+
+/** Đọc tham số lọc ngày; mặc định từ đầu tháng tới hôm nay */
+export function rangeParams(sp: Record<string, string | string[] | undefined>) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
+  const valid = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const from = valid(one("from")) ? one("from") : today.slice(0, 8) + "01";
+  const to = valid(one("to")) ? one("to") : today;
+  const page = Math.max(1, Number(one("page")) || 1);
+  return { from, to, q: one("q"), page, one };
+}
