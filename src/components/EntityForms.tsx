@@ -2,11 +2,12 @@
 import { ClipboardCheck, PackagePlus, Pencil, Plus, Truck, UserPlus } from "lucide-react";
 import FormDialog, { Field } from "./FormDialog";
 import { useI18n } from "./I18nProvider";
+import { ImageField } from "./ProductImage";
 import { addShipment, adjustStock, saveCarrier, saveCustomer, saveProduct, saveSupplier, type Created } from "@/app/(app)/actions";
 
 export type ProductRow = { id: string; sku: string; barcode: string | null; name: string; category: string; unit: string; cost: number; price: number; stock: number; minStock: number; imageUrl: string | null; active: boolean };
 
-export function ProductForm({ p, categories, isAdmin }: { p?: ProductRow; categories: string[]; isAdmin: boolean }) {
+export function ProductForm({ p, categories, isAdmin, uploads }: { p?: ProductRow; categories: string[]; isAdmin: boolean; uploads: boolean }) {
   const { t } = useI18n();
   return (
     <FormDialog trigger={p ? <><Pencil />{t("Sửa")}</> : <><Plus />{t("Thêm sản phẩm")}</>} triggerClass={p ? "btn btn-sm" : "btn btn-primary"} title={p ? t("Sửa: {name}", { name: p.name }) : t("Thêm sản phẩm")} action={saveProduct}>
@@ -24,7 +25,7 @@ export function ProductForm({ p, categories, isAdmin }: { p?: ProductRow; catego
         <Field label={t("Giá bán")}><input type="number" inputMode="decimal" min={0} step="any" name="price" defaultValue={p?.price ?? 0} disabled={!!p && !isAdmin} className="input text-right" /></Field>
         {!p && isAdmin && <Field label={t("Tồn kho ban đầu")}><input type="number" inputMode="decimal" step="any" name="stock" defaultValue={0} className="input text-right" /></Field>}
         <Field label={t("Tồn tối thiểu (cảnh báo)")}><input type="number" inputMode="decimal" min={0} step="any" name="minStock" defaultValue={p?.minStock ?? 0} className="input text-right" /></Field>
-        <Field label={t("Link ảnh")} className="col-span-2"><input name="imageUrl" defaultValue={p?.imageUrl ?? ""} className="input" placeholder="https://…" /></Field>
+        <ImageField initial={p?.imageUrl ?? ""} uploads={uploads} isAdmin={isAdmin} />
         <Field label={t("Trạng thái")}>
           <select name="active" defaultValue={String(p?.active ?? true)} className="input"><option value="true">{t("Đang bán")}</option><option value="false">{t("Ngừng bán")}</option></select>
         </Field>
@@ -135,7 +136,7 @@ export function ShipmentForm({ order, carriers }: { order: { saleId: string } | 
 type QuickProps = { mode: "sale" | "purchase"; isAdmin: boolean; query: string; triggerClass: string; triggerRef?: React.Ref<HTMLButtonElement>; onCreated: (c: Created) => void };
 
 /** Tạo sản phẩm ngay trong màn hình tạo đơn, chỉ hỏi các ô cần thiết. `query`: chữ hoặc mã vạch đang gõ ở ô tìm kiếm. */
-export function QuickProductForm({ mode, isAdmin, query, categories, allowNegativeStock, ...dialog }: QuickProps & { categories: string[]; allowNegativeStock: boolean }) {
+export function QuickProductForm({ mode, isAdmin, query, categories, allowNegativeStock, uploads, ...dialog }: QuickProps & { categories: string[]; allowNegativeStock: boolean; uploads: boolean }) {
   const { t } = useI18n();
   const text = query.trim();
   const isBarcode = /^\d{6,}$/.test(text);
@@ -156,6 +157,7 @@ export function QuickProductForm({ mode, isAdmin, query, categories, allowNegati
           <input name="category" className="input" list="quick-product-categories" />
           <datalist id="quick-product-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
         </Field>
+        {uploads && <ImageField uploads isAdmin={isAdmin} allowLink={false} />}
       </div>
       {!isSale && <p className="text-sm text-muted">{t("Nhập số lượng ở đơn mua. Tồn kho tự tăng khi lưu đơn.")}</p>}
       {isSale && !allowNegativeStock && (

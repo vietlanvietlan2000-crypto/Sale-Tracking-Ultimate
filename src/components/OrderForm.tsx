@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState, OrderPayload } from "@/app/(app)/actions";
 import { CarrierForm, QuickPartyForm, QuickProductForm } from "./EntityForms";
 import { useI18n } from "./I18nProvider";
+import { ProductThumb } from "./ProductImage";
 
-export type ProductOpt = { id: string; sku: string; barcode: string | null; name: string; unit: string; price: number; cost: number; stock: number };
+export type ProductOpt = { id: string; sku: string; barcode: string | null; name: string; unit: string; price: number; cost: number; stock: number; imageUrl: string | null };
 export type PartyOpt = { id: string; code: string; name: string; phone: string; debt: number };
 export type CarrierOpt = { id: string; name: string; code: string };
 
@@ -26,6 +27,7 @@ export default function OrderForm({
   categories,
   isAdmin,
   allowNegativeStock,
+  uploads,
   today,
   submit,
 }: {
@@ -36,6 +38,8 @@ export default function OrderForm({
   categories: string[];
   isAdmin: boolean;
   allowNegativeStock: boolean;
+  /** Đã bật kho lưu ảnh */
+  uploads: boolean;
   today: string;
   submit: (p: OrderPayload) => Promise<ActionState>;
 }) {
@@ -150,6 +154,12 @@ export default function OrderForm({
         shipments: used.map((x) => ({ carrierId: x.carrierId, fee: Number(x.fee) })),
       });
       if (res?.error) setError(tr(res.error));
+      if (res?.goto) {
+        // Mở hẳn trang hóa đơn: redirect() trong server action đôi khi làm màn hình kẹt ở "Đang lưu…" dù đơn đã lưu.
+        // replace: bấm Back không quay lại đơn vừa lưu, tránh lưu trùng.
+        location.replace(res.goto);
+        await new Promise(() => {}); // giữ nút lưu bị khóa tới khi trang mới mở
+      }
     });
   }
 
@@ -194,9 +204,12 @@ export default function OrderForm({
                     onClick={() => addProduct(p)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-line px-4 py-3 text-left text-sm last:border-0 hover:bg-raised"
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{p.name}</span>
-                      <span className="text-xs text-muted">{p.sku}{p.barcode ? `, ${p.barcode}` : ""}</span>
+                    <span className="flex min-w-0 items-center gap-3">
+                      <ProductThumb src={p.imageUrl} name={p.name} className="size-10" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{p.name}</span>
+                        <span className="block truncate text-xs text-muted">{p.sku}{p.barcode ? `, ${p.barcode}` : ""}</span>
+                      </span>
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block font-medium tabular-nums">{money(isSale ? p.price : p.cost)}</span>
@@ -213,6 +226,7 @@ export default function OrderForm({
             query={query}
             categories={categories}
             allowNegativeStock={allowNegativeStock}
+            uploads={uploads}
             triggerClass="btn w-full sm:min-h-12 sm:w-auto"
             triggerRef={newProductRef}
             onCreated={({ product }) => {
@@ -235,9 +249,12 @@ export default function OrderForm({
               const low = isSale && l.quantity > p.stock;
               return (
                 <li key={l.key} className="rise grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto_8.5rem_8rem_auto]">
-                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                  <div className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
+                    <ProductThumb src={p.imageUrl} name={p.name} />
+                    <div className="min-w-0">
                     <div className="font-medium">{p.name}</div>
                     <div className={`text-xs ${low ? "text-bad" : "text-muted"}`}>{p.sku}, {t("Tồn {n}", { n: `${p.stock} ${p.unit}` })}{low ? ` (${t("không đủ hàng")})` : ""}</div>
+                    </div>
                   </div>
                   <button type="button" className="icon-btn justify-self-end text-muted hover:bg-bad-soft hover:text-bad sm:order-last" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={t("Xóa {name}", { name: p.name })}><Trash2 /></button>
                   <div className="flex items-center rounded-xl border border-line">

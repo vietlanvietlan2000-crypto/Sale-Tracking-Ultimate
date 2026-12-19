@@ -6,7 +6,7 @@ import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
 export async function productOptions(): Promise<ProductOpt[]> {
   const rows = await prisma.product.findMany({ where: { active: true }, orderBy: { name: "asc" } });
-  return rows.map((p) => ({ id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: num(p.cost), stock: num(p.stock) }));
+  return rows.map((p) => ({ id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: num(p.cost), stock: num(p.stock), imageUrl: p.imageUrl }));
 }
 
 export async function productCategories(): Promise<string[]> {

@@ -3,8 +3,10 @@ import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
 import { num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { storageEnabled } from "@/lib/storage";
 import { ProductForm, StockAdjustForm, type ProductRow } from "@/components/EntityForms";
 import Filters from "@/components/Filters";
+import { ProductThumb } from "@/components/ProductImage";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -21,6 +23,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     getUser(),
   ]);
   const isAdmin = user?.role === "ADMIN";
+  const uploads = storageEnabled();
   // Không gửi giá vốn xuống trình duyệt của nhân viên
   let rows: ProductRow[] = raw.map((p) => ({ ...p, cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
   if (filter === "low") rows = rows.filter((p) => p.stock <= p.minStock);
@@ -30,7 +33,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title={t("Sản phẩm & tồn kho")} subtitle={t("{n} sản phẩm", { n: rows.length })}>
-        <ProductForm categories={categories} isAdmin={isAdmin} />
+        <ProductForm categories={categories} isAdmin={isAdmin} uploads={uploads} />
       </PageHeader>
       <Filters q={q} placeholder={t("Tên, mã, mã vạch")}>
         <div>
@@ -58,7 +61,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 <tr key={p.id}>
                   <td className="wide">
                     <div className="flex items-center gap-3">
-                      {p.imageUrl ? <img src={p.imageUrl} alt="" className="size-11 rounded-xl object-cover" /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-raised font-semibold uppercase text-muted" aria-hidden>{p.name.slice(0, 1)}</div>}
+                      <ProductThumb src={p.imageUrl} name={p.name} />
                       <div><div className="font-medium">{p.name}</div><div className="text-xs text-muted">{p.sku}{p.barcode ? `, ${p.barcode}` : ""}</div></div>
                     </div>
                   </td>
@@ -68,7 +71,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <td data-label={t("Tồn kho")} className={`num font-medium ${p.stock <= 0 ? "text-bad" : p.stock <= p.minStock ? "text-warn" : ""}`}>{qty(p.stock)} {p.unit}</td>
                   {isAdmin && <td data-label={t("Giá trị tồn")} className="num">{money(Math.max(p.stock, 0) * p.cost)}</td>}
                   <td className="wide whitespace-nowrap text-right">
-                    <span className="inline-flex gap-1"><ProductForm p={p} categories={categories} isAdmin={isAdmin} />{isAdmin && <StockAdjustForm p={p} />}</span>
+                    <span className="inline-flex gap-1"><ProductForm p={p} categories={categories} isAdmin={isAdmin} uploads={uploads} />{isAdmin && <StockAdjustForm p={p} />}</span>
                   </td>
                 </tr>
               ))}

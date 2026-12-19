@@ -1,12 +1,12 @@
 "use server";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireAdmin, requireUser, startSession } from "@/lib/auth";
 import { nextPartyCode, nextSku } from "@/lib/codes";
 import { isOrderEntry, num, parseDay } from "@/lib/format";
+import { deleteImage, uploadImage } from "@/lib/storage";
 import { passwordProblem } from "@/lib/password";
 import { clearAttempt, takeAttempt } from "@/lib/throttle";
 import {
@@ -21,9 +21,9 @@ import {
 } from "@/lib/services";
 import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
-/** created: bản ghi vừa tạo, để màn hình tạo đơn dùng ngay */
+/** created: bản ghi vừa tạo, để màn hình tạo đơn dùng ngay. goto: trang trình duyệt cần mở tiếp. */
 export type Created = { product?: ProductOpt; party?: PartyOpt; carrier?: CarrierOpt };
-export type ActionState = { error?: string; ok?: string; created?: Created } | undefined;
+export type ActionState = { error?: string; ok?: string; created?: Created; goto?: string } | undefined;
 
 function errMsg(e: unknown) {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return "Mã này đã tồn tại, hãy dùng mã khác.";
@@ -44,11 +44,15 @@ function refresh() {
 /* ---------- Sản phẩm ---------- */
 export async function saveProduct(_: ActionState, f: FormData): Promise<ActionState> {
   const isAdmin = (await requireUser()).role === "ADMIN";
+  let uploaded = "";
   try {
     const id = s(f, "id");
     const name = s(f, "name");
     if (!name) return { error: "Nhập tên sản phẩm." };
     const sku = s(f, "sku");
+    const oldImage = id ? (await prisma.product.findUnique({ where: { id }, select: { imageUrl: true } }))?.imageUrl : null;
+    const file = f.get("image");
+    if (file instanceof File && file.size > 0) uploaded = await uploadImage(file);
     const data = {
       name,
       barcode: s(f, "barcode") || null,
@@ -58,7 +62,7 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
       ...(isAdmin ? { cost: n(f, "cost") } : {}),
       ...(isAdmin || !id ? { price: n(f, "price") } : {}),
       minStock: n(f, "minStock"),
-      imageUrl: s(f, "imageUrl") || null,
+      imageUrl: uploaded || s(f, "imageUrl") || null,
       active: s(f, "active") !== "false",
     };
     let created: Created | undefined;
@@ -66,11 +70,15 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
     else {
       const p = await withTx(async (tx) => tx.product.create({ data: { ...data, sku: sku || (await nextSku(tx)), stock: isAdmin ? n(f, "stock") : 0 } }));
       // cost là giá nhập vừa gõ, chỉ để điền vào dòng của đơn mua; giá vốn trong kho do đơn mua cập nhật
-      created = { product: { id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: n(f, "cost"), stock: num(p.stock) } };
+      created = { product: { id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: n(f, "cost"), stock: num(p.stock), imageUrl: p.imageUrl } };
     }
+    // Đã thay ảnh: dọn ảnh cũ khỏi kho, trừ khi còn sản phẩm khác dùng chung link
+    if (oldImage && oldImage !== data.imageUrl && !(await prisma.product.count({ where: { imageUrl: oldImage } }))) await deleteImage(oldImage);
     refresh();
     return { ok: "Đã lưu sản phẩm.", created };
   } catch (e) {
+    // Không lưu được sản phẩm (ví dụ trùng mã) thì không để ảnh vừa tải nằm thừa trong kho
+    if (uploaded) await deleteImage(uploaded);
     return { error: errMsg(e) };
   }
 }
@@ -210,7 +218,6 @@ const shipmentsOf = (p: OrderPayload) => (p.shipments ?? []).map((x) => ({ carri
 
 export async function submitSale(p: OrderPayload): Promise<ActionState> {
   const user = await requireUser();
-  let id: string;
   try {
     const settings = await getSettings();
     const sale = await createSale({
@@ -227,12 +234,10 @@ export async function submitSale(p: OrderPayload): Promise<ActionState> {
       shipments: shipmentsOf(p),
       userName: user.name,
     });
-    id = sale.id;
+    return { goto: `/ban-hang/${sale.id}` };
   } catch (e) {
     return { error: errMsg(e) };
   }
-  refresh();
-  redirect(`/ban-hang/${id}`);
 }
 
 export async function cancelSaleAction(id: string) {
@@ -243,7 +248,6 @@ export async function cancelSaleAction(id: string) {
 
 export async function submitPurchase(p: OrderPayload): Promise<ActionState> {
   const user = await requireUser();
-  let id: string;
   try {
     const purchase = await createPurchase({
       date: parseDay(p.date),
@@ -257,12 +261,10 @@ export async function submitPurchase(p: OrderPayload): Promise<ActionState> {
       shipments: shipmentsOf(p),
       userName: user.name,
     });
-    id = purchase.id;
+    return { goto: `/mua-hang/${purchase.id}` };
   } catch (e) {
     return { error: errMsg(e) };
   }
-  refresh();
-  redirect(`/mua-hang/${id}`);
 }
 
 export async function cancelPurchaseAction(id: string) {

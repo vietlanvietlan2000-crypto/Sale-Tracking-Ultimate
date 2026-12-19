@@ -74,6 +74,12 @@ Mở trình duyệt vào **http://localhost:3000**, đăng nhập `admin` với 
 ### Dùng từ điện thoại hoặc máy khác trong cùng Wi-Fi
 Khi app đang chạy trên máy chủ, mở địa chỉ "Trên máy con" mà `khoi-dong.bat` hiện ra (dạng `http://<địa chỉ IP máy chủ>:3000`). Nên đặt IP cố định cho máy chủ trên router để địa chỉ không đổi. Có thể "Thêm vào màn hình chính" để dùng như app.
 
+### Ảnh sản phẩm (Supabase Storage)
+Trên supabase.com vào **Settings → API Keys**, chép khóa ở phần **Secret keys** (`sb_secret_…`) rồi dán khi `cai-dat.bat` hỏi, hoặc điền `SUPABASE_SECRET_KEY` trong `.env`. App tự tạo kho `product-images` khi tải ảnh đầu tiên.
+- Ảnh được thu nhỏ còn tối đa 800 px ngay trên máy người dùng, chỉ tải lên khi bấm Lưu. Thay hoặc bỏ ảnh thì ảnh cũ bị xóa khỏi kho.
+- Kho ở chế độ công khai: ai có đúng link thì xem được ảnh. Khóa bí mật chỉ nằm trên máy chủ.
+- Không khai báo khóa thì app vẫn chạy, chỉ nhận link ảnh có sẵn.
+
 ### Cho chi nhánh khác dùng qua internet (Cloudflare Tunnel)
 Trên máy chủ, mở `http://localhost:3000`, đăng nhập quản trị, vào **Cài đặt → Truy cập qua internet**. Không cần mở cổng trên modem. Nếu máy chưa có `cloudflared`, app tự tải bản chính thức từ GitHub của Cloudflare và kiểm tra mã SHA-256.
 - **Link tạm**: `https://….trycloudflare.com`, không cần tài khoản, đổi mỗi lần bật lại. Hợp để dùng thử.

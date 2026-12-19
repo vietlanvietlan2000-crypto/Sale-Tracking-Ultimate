@@ -5,6 +5,7 @@ import { isoDay } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { carrierOptions, customerOptions, productCategories, productOptions } from "@/lib/options";
 import { getSettings } from "@/lib/services";
+import { storageEnabled } from "@/lib/storage";
 import { submitSale } from "../../actions";
 
 export default async function NewSalePage() {
@@ -13,7 +14,7 @@ export default async function NewSalePage() {
   return (
     <>
       <PageHeader title={t("Tạo đơn bán")} />
-      <OrderForm mode="sale" products={products.map((p) => ({ ...p, cost: 0 }))} parties={parties} carriers={carriers} categories={categories} isAdmin={user.role === "ADMIN"} allowNegativeStock={settings.allowNegativeStock} today={isoDay()} submit={submitSale} />
+      <OrderForm mode="sale" products={products.map((p) => ({ ...p, cost: 0 }))} parties={parties} carriers={carriers} categories={categories} isAdmin={user.role === "ADMIN"} allowNegativeStock={settings.allowNegativeStock} uploads={storageEnabled()} today={isoDay()} submit={submitSale} />
     </>
   );
 }

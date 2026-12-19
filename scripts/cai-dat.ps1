@@ -99,6 +99,44 @@ function New-EnvFile($path) {
     [IO.File]::WriteAllLines($path, [string[]]$lines, (New-Object Text.UTF8Encoding $false))
 }
 
+# Thử khóa với kho ảnh của dự án. Trả về lời báo lỗi, hoặc $null nếu dùng được.
+function Test-StorageKey($key, $projectRef) {
+    if ($key -match '^sb_publishable_') { return 'Đây là khóa công khai (publishable). Cần khóa ở phần Secret keys, bắt đầu bằng sb_secret_' }
+    if ($key -notmatch '^sb_secret_[A-Za-z0-9_-]+$') { return 'Khóa chưa đúng. Khóa cần dùng bắt đầu bằng sb_secret_' }
+    try {
+        Invoke-WebRequest "https://$projectRef.supabase.co/storage/v1/bucket" -Headers @{ apikey = $key } -UseBasicParsing -UserAgent 'sale-tracking-setup' -TimeoutSec 20 | Out-Null
+        return $null
+    } catch {
+        if ($_.Exception.Response) { return 'Supabase không nhận khóa này. Kiểm tra lại có chép đủ, và đúng dự án đang dùng không.' }
+        return 'Không kết nối được tới Supabase để thử khóa. Kiểm tra mạng Internet.'
+    }
+}
+
+# Khóa để tải ảnh sản phẩm lên Supabase Storage. Không bắt buộc, bỏ qua được.
+function Add-StorageKey($path) {
+    $text = [IO.File]::ReadAllText($path)
+    if ($text -match '(?m)^\s*SUPABASE_SECRET_KEY\s*=\s*"?sb_secret_') {
+        if (-not (Read-YesNo 'Đã có khóa lưu ảnh sản phẩm. Thay khóa khác?' $false)) { return }
+    }
+    if ($text -notmatch '(?m)^\s*DATABASE_URL\s*=.*//postgres\.([a-z0-9]+):') { return }
+    $projectRef = $Matches[1]
+    Write-Host ''
+    Write-Host 'Lưu ảnh sản phẩm trên Supabase (không bắt buộc, bấm Enter để bỏ qua).'
+    Write-Host 'Trên supabase.com mở dự án, vào Settings > API Keys, chép khóa ở phần Secret keys.'
+    while ($true) {
+        $key = (Read-Secret 'Dán khóa sb_secret_... (không hiện khi dán)').Trim()
+        if (-not $key) { Write-Host 'Bỏ qua. Chạy lại file này khi nào muốn bật.'; return }
+        $problem = Test-StorageKey $key $projectRef
+        if (-not $problem) { break }
+        Write-Host $problem -ForegroundColor Yellow
+    }
+    $line = "SUPABASE_SECRET_KEY=`"$key`""
+    $lines = @($text -split '\r?\n' | Where-Object { $_ -notmatch '^\s*SUPABASE_SECRET_KEY\s*=' })
+    while ($lines.Count -and -not $lines[-1].Trim()) { $lines = @($lines | Select-Object -First ($lines.Count - 1)) }
+    [IO.File]::WriteAllLines($path, [string[]]($lines + $line), (New-Object Text.UTF8Encoding $false))
+    Write-Host 'Khóa dùng được. Đã bật tải ảnh sản phẩm.' -ForegroundColor Green
+}
+
 Set-Location -LiteralPath $Root
 Write-Host 'CÀI ĐẶT SALE TRACKING ULTIMATE' -ForegroundColor Green
 Write-Host "Thư mục: $Root"
@@ -122,6 +160,7 @@ if ((Test-Path -LiteralPath $envFile) -and (Read-YesNo 'Đã có file .env. Gi�
     New-EnvFile $envFile
     Write-Host 'Đã tạo .env.'
 }
+Add-StorageKey $envFile
 
 Step '3/5 Cài thư viện (có thể mất vài phút)'
 & npm.cmd ci --include=dev --no-audit --no-fund

@@ -138,7 +138,7 @@ async function open(run: number, failures: number) {
   Object.assign(state, { status: "starting", url: config.mode === "token" ? config.publicUrl : "" });
   const env = { ...process.env };
   // Không đưa mật khẩu database và khóa phiên cho chương trình khác
-  for (const k of ["DATABASE_URL", "DIRECT_URL", "AUTH_SECRET", "ADMIN_USERNAME", "ADMIN_PASSWORD"]) delete env[k];
+  for (const k of ["DATABASE_URL", "DIRECT_URL", "AUTH_SECRET", "ADMIN_USERNAME", "ADMIN_PASSWORD", "SUPABASE_SECRET_KEY"]) delete env[k];
   const args = ["tunnel", "--no-autoupdate"];
   if (config.mode === "token") {
     args.push("run");

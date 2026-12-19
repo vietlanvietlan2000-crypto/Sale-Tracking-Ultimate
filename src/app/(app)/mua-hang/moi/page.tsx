@@ -5,6 +5,7 @@ import { isoDay } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { carrierOptions, productCategories, productOptions, supplierOptions } from "@/lib/options";
 import { getSettings } from "@/lib/services";
+import { storageEnabled } from "@/lib/storage";
 import { submitPurchase } from "../../actions";
 
 export default async function NewPurchasePage() {
@@ -13,7 +14,7 @@ export default async function NewPurchasePage() {
   return (
     <>
       <PageHeader title={t("Tạo đơn mua / nhập hàng")} />
-      <OrderForm mode="purchase" products={products} parties={parties} carriers={carriers} categories={categories} isAdmin={user.role === "ADMIN"} allowNegativeStock={settings.allowNegativeStock} today={isoDay()} submit={submitPurchase} />
+      <OrderForm mode="purchase" products={products} parties={parties} carriers={carriers} categories={categories} isAdmin={user.role === "ADMIN"} allowNegativeStock={settings.allowNegativeStock} uploads={storageEnabled()} today={isoDay()} submit={submitPurchase} />
     </>
   );
 }
