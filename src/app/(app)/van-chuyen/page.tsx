@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { indexOf, search } from "@/lib/search";
 import { carrierDebts } from "@/lib/services";
 import { CarrierForm } from "@/components/EntityForms";
 import Filters from "@/components/Filters";
@@ -13,13 +14,11 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
   const { t, money } = await getI18n();
   const { q = "", filter = "" } = await searchParams;
   const [raw, debts] = await Promise.all([
-    prisma.carrier.findMany({
-      where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { code: { contains: q, mode: "insensitive" } }, { contact: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] } : {},
-      orderBy: { name: "asc" },
-    }),
+    prisma.carrier.findMany({ orderBy: { name: "asc" } }),
     carrierDebts(),
   ]);
-  let rows = raw.map((c) => ({ ...c, openingDebt: num(c.openingDebt), debt: debts.get(c.id) ?? 0 }));
+  const { items: found, fuzzy } = search(indexOf(raw, (c) => ({ name: `${c.name} ${c.contact}`, codes: [c.code, c.phone] })), q);
+  let rows = found.map((c) => ({ ...c, openingDebt: num(c.openingDebt), debt: debts.get(c.id) ?? 0 }));
   if (filter === "debt") rows = rows.filter((c) => c.debt > 0).sort((a, b) => b.debt - a.debt);
   const owed = [...debts.values()].filter((d) => d > 0);
   const totalDebt = owed.reduce((s, d) => s + d, 0);
@@ -31,6 +30,7 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
       <Filters q={q} placeholder={t("Tên, mã, số điện thoại")}>
         <div className="col-span-2"><label className="label">{t("Hiển thị")}</label><select name="filter" defaultValue={filter} className="input"><option value="">{t("Tất cả")}</option><option value="debt">{t("Còn nợ")}</option></select></div>
       </Filters>
+      {fuzzy && <p className="mb-4 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">{t("Không có kết quả khớp hẳn. Gần giống:")}</p>}
       <div className="stats">
         <Stat label={t("Tổng phải trả")} value={money(totalDebt)} tone={totalDebt ? "warn" : "default"} />
         <Stat label={t("Đối tác mình đang nợ")} value={String(owed.length)} />

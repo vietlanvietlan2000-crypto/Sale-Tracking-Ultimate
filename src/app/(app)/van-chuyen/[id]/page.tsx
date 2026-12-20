@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { CARRIER_PAY, dateVN, isoDay, methodLabel, num } from "@/lib/format";
+import { CARRIER_PAY, dateVN, isoDay, fundText, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { bankAccountOptions } from "@/lib/options";
 import { carrierDebts, liveShipment } from "@/lib/services";
 import CashForm from "@/components/CashForm";
 import { CarrierForm } from "@/components/EntityForms";
@@ -18,11 +19,12 @@ export default async function CarrierDetail({ params }: { params: Promise<{ id: 
     where: { id },
     include: {
       shipments: { where: liveShipment(), include: { sale: { select: { id: true, code: true, date: true } }, purchase: { select: { id: true, code: true, date: true } } } },
-      cashEntries: true,
+      cashEntries: { include: { bankAccount: { select: { name: true } } } },
     },
   });
   if (!c) notFound();
-  const debt = (await carrierDebts([id])).get(id) ?? 0;
+  const [debts, accounts] = await Promise.all([carrierDebts([id]), bankAccountOptions()]);
+  const debt = debts.get(id) ?? 0;
   const rows = [
     ...c.shipments.map((s) => {
       const order = (s.sale ?? s.purchase)!;
@@ -39,7 +41,7 @@ export default async function CarrierDetail({ params }: { params: Promise<{ id: 
       id: e.id,
       date: e.date,
       at: e.createdAt,
-      label: <>{e.code}, {tr(e.category).toLowerCase()}, {tr(methodLabel[e.method]).toLowerCase()}{e.note ? ` (${e.note})` : ""}</>,
+      label: <>{e.code}, {tr(e.category).toLowerCase()}, {fundText(e, tr)}{e.note ? ` (${e.note})` : ""}</>,
       inc: e.type === "IN" ? num(e.amount) : 0,
       dec: e.type === "OUT" ? num(e.amount) : 0,
     })),
@@ -51,7 +53,7 @@ export default async function CarrierDetail({ params }: { params: Promise<{ id: 
       <PageHeader title={c.name} subtitle={[c.code, c.contact, c.phone, c.address].filter(Boolean).join(", ")}>
         <Link href="/van-chuyen" className="btn"><ArrowLeft />{t("Danh sách")}</Link>
         {isAdmin && <CarrierForm c={{ id: c.id, code: c.code, name: c.name, contact: c.contact, phone: c.phone, address: c.address, note: c.note, active: c.active, openingDebt: num(c.openingDebt) }} />}
-        <CashForm key={debt} type="OUT" today={isoDay()} categories={[CARRIER_PAY]} fixedCarrier={{ id: c.id, name: c.name, code: c.code }} defaultCategory={CARRIER_PAY} defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Trả phí vận chuyển")}</>} triggerClass="btn btn-primary" />
+        <CashForm accounts={accounts} key={debt} type="OUT" today={isoDay()} categories={[CARRIER_PAY]} fixedCarrier={{ id: c.id, name: c.name, code: c.code }} defaultCategory={CARRIER_PAY} defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Trả phí vận chuyển")}</>} triggerClass="btn btn-primary" />
       </PageHeader>
       <div className="stats lg:grid-cols-3">
         <Stat label={t("Mình còn nợ")} value={money(debt)} tone={debt > 0 ? "warn" : "good"} hint={debt < 0 ? t("Đã trả dư, đối tác cần hoàn lại") : undefined} />

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
 import { dateVN, isoDay, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { bankAccountOptions } from "@/lib/options";
 import { getSettings, salePayments, remainingOf, sumPaid } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
 import CashForm from "@/components/CashForm";
@@ -17,11 +18,12 @@ import { cancelSaleAction } from "../../actions";
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { t, money, qty } = await getI18n();
   const { id } = await params;
-  const [sale, settings, user, allPayments] = await Promise.all([
+  const [sale, settings, user, allPayments, accounts] = await Promise.all([
     prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     salePayments([id]),
+    bankAccountOptions(),
   ]);
   if (!sale) notFound();
   const payments = allPayments.get(id) ?? [];
@@ -36,7 +38,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
         <Link href="/ban-hang/moi" className="btn"><Plus />{t("Đơn mới")}</Link>
         <PrintButton />
         {sale.customer && remaining > 0 && (
-          <CashForm key={remaining} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={{ id: sale.customer.id, name: sale.customer.name, code: sale.customer.code }} saleId={sale.id} maxAmount={remaining} defaultCategory="Thu nợ khách" defaultAmount={remaining} trigger={<><HandCoins />{t("Thu tiền")}</>} triggerClass="btn btn-primary" />
+          <CashForm accounts={accounts} key={remaining} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={{ id: sale.customer.id, name: sale.customer.name, code: sale.customer.code }} saleId={sale.id} maxAmount={remaining} defaultCategory="Thu nợ khách" defaultAmount={remaining} trigger={<><HandCoins />{t("Thu tiền")}</>} triggerClass="btn btn-primary" />
         )}
         {user?.role === "ADMIN" && sale.status === "COMPLETED" && (
           <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>

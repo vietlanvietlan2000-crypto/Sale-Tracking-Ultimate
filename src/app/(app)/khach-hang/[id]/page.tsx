@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { dateVN, isoDay, methodLabel, num } from "@/lib/format";
+import { dateVN, isoDay, fundText, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { bankAccountOptions } from "@/lib/options";
 import { customerDebts } from "@/lib/services";
 import CashForm from "@/components/CashForm";
 import { CustomerForm } from "@/components/EntityForms";
@@ -16,10 +17,11 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
   const { id } = await params;
   const c = await prisma.customer.findUnique({
     where: { id },
-    include: { sales: { where: { status: "COMPLETED" }, orderBy: { date: "asc" } }, cashEntries: { orderBy: { date: "asc" } } },
+    include: { sales: { where: { status: "COMPLETED" }, orderBy: { date: "asc" } }, cashEntries: { orderBy: { date: "asc" }, include: { bankAccount: { select: { name: true } } } } },
   });
   if (!c) notFound();
-  const debt = (await customerDebts([id])).get(id) ?? 0;
+  const [debts, accounts] = await Promise.all([customerDebts([id]), bankAccountOptions()]);
+  const debt = debts.get(id) ?? 0;
 
   type Row = { date: Date; at: Date; label: React.ReactNode; inc: number; dec: number };
   const rows: Row[] = [
@@ -27,7 +29,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
     ...c.cashEntries.map((e) => ({
       date: e.date,
       at: e.createdAt,
-      label: <span>{e.code}, {tr(e.category).toLowerCase()}, {tr(methodLabel[e.method]).toLowerCase()}{e.note ? ` (${e.note})` : ""}</span>,
+      label: <span>{e.code}, {tr(e.category).toLowerCase()}, {fundText(e, tr)}{e.note ? ` (${e.note})` : ""}</span>,
       inc: e.type === "OUT" ? num(e.amount) : 0,
       dec: e.type === "IN" ? num(e.amount) : 0,
     })),
@@ -41,7 +43,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
       <PageHeader title={c.name} subtitle={[c.code, c.phone, c.address].filter(Boolean).join(", ")}>
         <Link href="/khach-hang" className="btn"><ArrowLeft />{t("Danh sách")}</Link>
         <CustomerForm c={plain} isAdmin={isAdmin} />
-        <CashForm type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={c} defaultCategory="Thu nợ khách" defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Thu nợ")}</>} triggerClass="btn btn-primary" />
+        <CashForm accounts={accounts} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={c} defaultCategory="Thu nợ khách" defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Thu nợ")}</>} triggerClass="btn btn-primary" />
       </PageHeader>
       <div className="stats lg:grid-cols-3">
         <Stat label={t("Công nợ hiện tại")} value={money(debt)} tone={debt > 0 ? "warn" : "good"} hint={num(c.creditLimit) ? t("Hạn mức {money}", { money: money(c.creditLimit) }) : undefined} />

@@ -205,6 +205,23 @@ model PurchaseItem {
   cost       Decimal  @db.Decimal(15, 2)
 }
 
+/// Tài khoản ngân hàng của cửa hàng
+model BankAccount {
+  id             String   @id @default(cuid())
+  /// Tên gọi ngắn, hiện ở các ô chọn
+  name           String
+  bankName       String
+  accountNumber  String
+  holder         String   @default("")
+  /// Số dư có sẵn trước khi ghi phiếu thu chi trên app
+  openingBalance Decimal  @default(0) @db.Decimal(15, 2)
+  active         Boolean  @default(true)
+  note           String   @default("")
+  createdAt      DateTime @default(now())
+
+  cashEntries CashEntry[]
+}
+
 /// Sổ quỹ: mọi khoản thu / chi (tiền bán hàng, thu nợ, trả NCC, chi phí...)
 model CashEntry {
   id         String    @id @default(cuid())
@@ -213,6 +230,11 @@ model CashEntry {
   type       CashType
   amount     Decimal   @db.Decimal(15, 2)
   method     PayMethod @default(CASH)
+  /// Chỉ có khi method = BANK; phiếu lập trước khi khai báo tài khoản thì để trống
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  /// Hai phiếu (chi ở quỹ này, thu ở quỹ kia) của cùng một lần chuyển quỹ
+  transferId String?
   /// Ví dụ: Bán hàng, Thu nợ, Nhập hàng, Trả nợ NCC, Tiền thuê, Lương...
   category   String
   customerId String?
@@ -230,6 +252,8 @@ model CashEntry {
   createdAt  DateTime  @default(now())
 
   @@index([date])
+  @@index([bankAccountId])
+  @@index([transferId])
 }
 
 model Setting {

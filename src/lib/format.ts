@@ -38,6 +38,13 @@ export function dayRange(from: string, to: string) {
 
 export const methodLabel: Record<string, string> = { CASH: "Tiền mặt", BANK: "Chuyển khoản" };
 
+/** Tên quỹ của phiếu trong các dòng diễn giải: "tiền mặt", "chuyển khoản Vietcombank 1234" */
+export const fundText = (e: { method: string; bankAccount?: { name: string } | null }, tr: (s: string) => string) =>
+  tr(methodLabel[e.method]).toLowerCase() + (e.bankAccount ? ` ${e.bankAccount.name}` : "");
+
+/** Chuyển tiền giữa các quỹ của cửa hàng: không phải doanh thu hay chi phí */
+export const TRANSFER = "Chuyển quỹ";
+
 /** Trả nợ đối tác vận chuyển / được hoàn lại. Không phải chi phí, vì phí vận chuyển đã tính vào chi phí ở từng đơn. */
 export const CARRIER_PAY = "Trả phí vận chuyển";
 export const CARRIER_REFUND = "Đối tác vận chuyển hoàn tiền";

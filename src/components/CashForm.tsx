@@ -4,6 +4,7 @@ import FormDialog, { Field } from "./FormDialog";
 import { submitCash } from "@/app/(app)/actions";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { CARRIER_PAY, CARRIER_REFUND } from "@/lib/format";
+import FundSelect, { type FundOpt } from "./FundSelect";
 import { useI18n } from "./I18nProvider";
 import MoneyInput from "./MoneyInput";
 
@@ -16,6 +17,7 @@ export default function CashForm({
   customers = [],
   suppliers = [],
   carriers = [],
+  accounts,
   today,
   fixedCustomer,
   fixedSupplier,
@@ -33,6 +35,8 @@ export default function CashForm({
   customers?: Opt[];
   suppliers?: Opt[];
   carriers?: Opt[];
+  /** Tài khoản ngân hàng đang dùng */
+  accounts: FundOpt[];
   today: string;
   fixedCustomer?: Opt;
   fixedSupplier?: Opt;
@@ -72,9 +76,7 @@ export default function CashForm({
             </select>
           )}
         </Field>
-        <Field label={t("Hình thức")}>
-          <select name="method" className="input"><option value="CASH">{t("Tiền mặt")}</option><option value="BANK">{t("Chuyển khoản")}</option></select>
-        </Field>
+        <Field label={t(isIn ? "Thu vào" : "Chi từ")}><FundSelect name="method" accounts={accounts} /></Field>
         {partyKind === "customer" && (
           <Field label={t("Khách hàng")} className="col-span-2">
             {fixedCustomer ? (

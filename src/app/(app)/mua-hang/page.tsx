@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { dateVN, dayRange, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { rangeParams } from "@/lib/options";
+import { indexOf, search } from "@/lib/search";
 import { purchasePayments, remainingOf, sumPaid } from "@/lib/services";
 import { DateFilter, Empty, PageHeader, Pager, PayBadge, Stat, StatusBadge } from "@/components/ui";
 
@@ -15,11 +16,13 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const { from, to, q, page, one } = rangeParams(sp);
   const status = one("status");
-  const where: Prisma.PurchaseWhereInput = {
+  const scope: Prisma.PurchaseWhereInput = {
     date: dayRange(from, to),
     ...(status === "CANCELLED" ? { status: "CANCELLED" } : status === "all" ? {} : { status: "COMPLETED" }),
-    ...(q ? { OR: [{ code: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }, { supplier: { phone: { contains: q } } }] } : {}),
   };
+  // Tìm không dấu thì database không làm được, nên lọc các đơn trong khoảng ngày ngay tại đây
+  const ids = q && search(indexOf(await prisma.purchase.findMany({ where: scope, select: { id: true, code: true, supplier: { select: { name: true, phone: true } } } }), (s) => ({ name: s.supplier?.name ?? "", codes: [s.code, s.supplier?.phone] })), q, { guess: false }).items.map((s) => s.id);
+  const where: Prisma.PurchaseWhereInput = ids ? { ...scope, id: { in: ids } } : scope;
   const [rows, count, agg] = await Promise.all([
     prisma.purchase.findMany({ where, include: { supplier: true, _count: { select: { items: true } } }, orderBy: [{ date: "desc" }, { code: "desc" }], skip: (page - 1) * PER, take: PER }),
     prisma.purchase.count({ where }),

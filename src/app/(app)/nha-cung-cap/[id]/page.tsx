@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { dateVN, isoDay, methodLabel, num } from "@/lib/format";
+import { dateVN, isoDay, fundText, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { bankAccountOptions } from "@/lib/options";
 import { supplierDebts } from "@/lib/services";
 import CashForm from "@/components/CashForm";
 import { SupplierForm } from "@/components/EntityForms";
@@ -16,17 +17,18 @@ export default async function SupplierDetail({ params }: { params: Promise<{ id:
   const { id } = await params;
   const s = await prisma.supplier.findUnique({
     where: { id },
-    include: { purchases: { where: { status: "COMPLETED" }, orderBy: { date: "asc" } }, cashEntries: { orderBy: { date: "asc" } } },
+    include: { purchases: { where: { status: "COMPLETED" }, orderBy: { date: "asc" } }, cashEntries: { orderBy: { date: "asc" }, include: { bankAccount: { select: { name: true } } } } },
   });
   if (!s) notFound();
-  const debt = (await supplierDebts([id])).get(id) ?? 0;
+  const [debts, accounts] = await Promise.all([supplierDebts([id]), bankAccountOptions()]);
+  const debt = debts.get(id) ?? 0;
   type Row = { date: Date; at: Date; label: React.ReactNode; inc: number; dec: number };
   const rows: Row[] = [
     ...s.purchases.map((p) => ({ date: p.date, at: p.createdAt, label: <Link href={`/mua-hang/${p.id}`} className="link">{t("Đơn mua")} {p.code}</Link>, inc: num(p.total), dec: 0 })),
     ...s.cashEntries.map((e) => ({
       date: e.date,
       at: e.createdAt,
-      label: <span>{e.code}, {tr(e.category).toLowerCase()}, {tr(methodLabel[e.method]).toLowerCase()}{e.note ? ` (${e.note})` : ""}</span>,
+      label: <span>{e.code}, {tr(e.category).toLowerCase()}, {fundText(e, tr)}{e.note ? ` (${e.note})` : ""}</span>,
       inc: e.type === "IN" ? num(e.amount) : 0,
       dec: e.type === "OUT" ? num(e.amount) : 0,
     })),
@@ -39,7 +41,7 @@ export default async function SupplierDetail({ params }: { params: Promise<{ id:
       <PageHeader title={s.name} subtitle={[s.code, s.phone, s.taxCode && `${t("MST")} ${s.taxCode}`].filter(Boolean).join(", ")}>
         <Link href="/nha-cung-cap" className="btn"><ArrowLeft />{t("Danh sách")}</Link>
         <SupplierForm s={plain} isAdmin={isAdmin} />
-        <CashForm type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={s} defaultCategory="Trả nợ NCC" defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Trả nợ NCC")}</>} triggerClass="btn btn-primary" />
+        <CashForm accounts={accounts} type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={s} defaultCategory="Trả nợ NCC" defaultAmount={Math.max(debt, 0)} trigger={<><HandCoins />{t("Trả nợ NCC")}</>} triggerClass="btn btn-primary" />
       </PageHeader>
       <div className="stats lg:grid-cols-3">
         <Stat label={t("Mình còn nợ NCC")} value={money(debt)} tone={debt > 0 ? "warn" : "good"} />

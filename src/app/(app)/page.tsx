@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { dateVN, dayRange, isoDay, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { dailyRevenue, profitSummary } from "@/lib/reports";
-import { carrierDebts, customerDebts, supplierDebts } from "@/lib/services";
+import { carrierDebts, customerDebts, fundBalances, supplierDebts } from "@/lib/services";
 import BarChart from "@/components/BarChart";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
@@ -15,18 +15,17 @@ export default async function Dashboard() {
   const today = isoDay();
   const start = isoDay(new Date(Date.now() - 13 * 86400000));
   const monthStart = today.slice(0, 8) + "01";
-  const [todaySum, monthSum, daily, cash, cDebts, sDebts, vDebts, recent, products] = await Promise.all([
+  const [todaySum, monthSum, daily, funds, cDebts, sDebts, vDebts, recent, products] = await Promise.all([
     profitSummary(dayRange(today, today)),
     profitSummary(dayRange(monthStart, today)),
     dailyRevenue(dayRange(start, today)),
-    prisma.cashEntry.groupBy({ by: ["type", "method"], _sum: { amount: true } }),
+    fundBalances(),
     customerDebts(),
     supplierDebts(),
     carrierDebts(),
     prisma.sale.findMany({ where: { status: "COMPLETED" }, include: { customer: true }, orderBy: { createdAt: "desc" }, take: 8 }),
     prisma.product.findMany({ where: { active: true }, select: { id: true, name: true, stock: true, minStock: true, unit: true } }),
   ]);
-  const bal = (m: string) => cash.filter((c) => c.method === m).reduce((s, c) => s + (c.type === "IN" ? 1 : -1) * num(c._sum.amount), 0);
   const receivable = [...cDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const payable = [...sDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const carrierPayable = [...vDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
@@ -98,11 +97,16 @@ export default async function Dashboard() {
         </div>
         <div className="space-y-4">
           <div className="card card-pad">
-            <h2 className="card-title mb-3">{t("Quỹ tiền")}</h2>
+            <div className="mb-3 flex items-center justify-between"><h2 className="card-title">{t("Quỹ tiền")}</h2><Link href="/so-quy" className="link text-sm">{t("Sổ quỹ")}</Link></div>
             <dl className="space-y-2.5 text-sm">
-              <div className="flex justify-between gap-3"><dt className="text-muted">{t("Tiền mặt")}</dt><dd className="font-medium tabular-nums">{money(bal("CASH"))}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-muted">{t("Ngân hàng")}</dt><dd className="font-medium tabular-nums">{money(bal("BANK"))}</dd></div>
-              <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2.5"><dt className="font-medium">{t("Tổng quỹ")}</dt><dd className="text-lg font-semibold tabular-nums">{money(bal("CASH") + bal("BANK"))}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">{t("Tiền mặt")}</dt><dd className="font-medium tabular-nums">{money(funds.cash)}</dd></div>
+              {funds.accounts.filter((a) => a.active || a.balance).map((a) => (
+                <div key={a.id} className="flex justify-between gap-3"><dt className="min-w-0 truncate text-muted">{a.name}</dt><dd className="shrink-0 font-medium tabular-nums">{money(a.balance)}</dd></div>
+              ))}
+              {(funds.unassigned !== null || funds.accounts.length === 0) && (
+                <div className="flex justify-between gap-3"><dt className="text-muted">{t(funds.accounts.length ? "Chưa gắn tài khoản" : "Ngân hàng")}</dt><dd className="font-medium tabular-nums">{money(funds.unassigned ?? 0)}</dd></div>
+              )}
+              <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2.5"><dt className="font-medium">{t("Tổng quỹ")}</dt><dd className="text-lg font-semibold tabular-nums">{money(funds.total)}</dd></div>
             </dl>
           </div>
           <div className="card card-pad">

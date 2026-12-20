@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { dateVN, dayRange, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { rangeParams } from "@/lib/options";
+import { indexOf, search } from "@/lib/search";
 import { salePayments, remainingOf, sumPaid } from "@/lib/services";
 import { DateFilter, Empty, PageHeader, Pager, PayBadge, Stat, StatusBadge } from "@/components/ui";
 
@@ -15,11 +16,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const { from, to, q, page, one } = rangeParams(sp);
   const status = one("status");
-  const where: Prisma.SaleWhereInput = {
+  const scope: Prisma.SaleWhereInput = {
     date: dayRange(from, to),
     ...(status === "CANCELLED" ? { status: "CANCELLED" } : status === "all" ? {} : { status: "COMPLETED" }),
-    ...(q ? { OR: [{ code: { contains: q, mode: "insensitive" } }, { guestName: { contains: q, mode: "insensitive" } }, { customer: { name: { contains: q, mode: "insensitive" } } }, { customer: { phone: { contains: q } } }] } : {}),
   };
+  // Tìm không dấu thì database không làm được, nên lọc các đơn trong khoảng ngày ngay tại đây
+  const ids = q && search(indexOf(await prisma.sale.findMany({ where: scope, select: { id: true, code: true, guestName: true, customer: { select: { name: true, phone: true } } } }), (s) => ({ name: `${s.customer?.name ?? ""} ${s.guestName}`, codes: [s.code, s.customer?.phone] })), q, { guess: false }).items.map((s) => s.id);
+  const where: Prisma.SaleWhereInput = ids ? { ...scope, id: { in: ids } } : scope;
   const [rows, count, agg] = await Promise.all([
     prisma.sale.findMany({ where, include: { customer: true, _count: { select: { items: true } } }, orderBy: [{ date: "desc" }, { code: "desc" }], skip: (page - 1) * PER, take: PER }),
     prisma.sale.count({ where }),

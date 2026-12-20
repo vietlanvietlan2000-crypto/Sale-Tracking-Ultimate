@@ -21,7 +21,7 @@ export default async function PaymentHistory({ payments }: { payments: OrderPaym
                   {entry ? entry.code : t("Trả trước đầu kỳ")}
                   {entry && num(entry.amount) > amount && <div className="text-xs text-muted">{t("Trích từ phiếu {money}", { money: money(entry.amount) })}</div>}
                 </td>
-                <td data-label={t("Hình thức")}>{entry ? tr(methodLabel[entry.method]) : "—"}</td>
+                <td data-label={t("Hình thức")}>{entry ? tr(methodLabel[entry.method]) : "—"}{entry?.bankAccount && <div className="no-print text-xs text-muted">{entry.bankAccount.name}</div>}</td>
                 <td className="num font-medium" data-label={t("Số tiền")}>{money(amount)}</td>
               </tr>
             ))}

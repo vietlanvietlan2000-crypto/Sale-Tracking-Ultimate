@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
 import { num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { indexOf, search } from "@/lib/search";
 import { storageEnabled } from "@/lib/storage";
 import { ProductForm, StockAdjustForm, type ProductRow } from "@/components/EntityForms";
 import Filters from "@/components/Filters";
@@ -13,7 +14,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const { t, money, qty } = await getI18n();
   const { q = "", cat = "", filter = "" } = await searchParams;
   const where: Prisma.ProductWhereInput = {
-    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { sku: { contains: q, mode: "insensitive" } }, { barcode: { contains: q } }] } : {}),
     ...(cat ? { category: cat } : {}),
     ...(filter === "inactive" ? { active: false } : { active: true }),
   };
@@ -22,10 +22,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     prisma.product.findMany({ distinct: ["category"], select: { category: true }, where: { category: { not: "" } } }),
     getUser(),
   ]);
+  const { items: found, fuzzy } = search(indexOf(raw, (p) => ({ name: p.name, codes: [p.sku, p.barcode] })), q);
   const isAdmin = user?.role === "ADMIN";
   const uploads = storageEnabled();
   // Không gửi giá vốn xuống trình duyệt của nhân viên
-  let rows: ProductRow[] = raw.map((p) => ({ ...p, cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
+  let rows: ProductRow[] = found.map((p) => ({ ...p, cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
   if (filter === "low") rows = rows.filter((p) => p.stock <= p.minStock);
   const categories = cats.map((c) => c.category).sort();
   const stockValue = rows.reduce((s, p) => s + Math.max(p.stock, 0) * p.cost, 0);
@@ -45,6 +46,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <select name="filter" defaultValue={filter} className="input"><option value="">{t("Đang bán")}</option><option value="low">{t("Sắp hết hàng")}</option><option value="inactive">{t("Ngừng bán")}</option></select>
         </div>
       </Filters>
+      {fuzzy && <p className="mb-4 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">{t("Không có kết quả khớp hẳn. Gần giống:")}</p>}
       <div className="stats lg:grid-cols-3">
         {isAdmin && <Stat label={t("Giá trị tồn kho")} value={money(stockValue)} hint={t("Theo giá vốn")} />}
         <Stat label={t("Sắp hết / hết hàng")} value={String(lowCount)} tone={lowCount ? "warn" : "default"} />

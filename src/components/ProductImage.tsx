@@ -13,7 +13,7 @@ export function ProductThumb({ src, name, className = "size-11" }: { src: string
     if (src && img?.complete && img.naturalWidth === 0 && img.currentSrc) setBroken(src);
   }, [src]);
   if (src && broken !== src) return <img ref={ref} src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} className={`${className} shrink-0 rounded-xl bg-white object-cover`} />;
-  return <div className={`${className} flex shrink-0 items-center justify-center rounded-xl bg-raised font-semibold uppercase text-muted`} aria-hidden>{name.slice(0, 1)}</div>;
+  return <div className={`${className} flex shrink-0 items-center justify-center rounded-xl bg-raised font-semibold uppercase text-muted`} aria-hidden>{[...name.normalize("NFKC")][0]}</div>;
 }
 
 const MAX_SIDE = 800;

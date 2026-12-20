@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "./db";
 import { num } from "./format";
 import { customerDebts, supplierDebts } from "./services";
+import type { FundOpt } from "@/components/FundSelect";
 import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
 export async function productOptions(): Promise<ProductOpt[]> {
@@ -21,6 +22,10 @@ export async function customerOptions(): Promise<PartyOpt[]> {
 
 export async function carrierOptions(): Promise<CarrierOpt[]> {
   return prisma.carrier.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true } });
+}
+
+export async function bankAccountOptions(): Promise<FundOpt[]> {
+  return prisma.bankAccount.findMany({ where: { active: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
 }
 
 export async function supplierOptions(): Promise<PartyOpt[]> {

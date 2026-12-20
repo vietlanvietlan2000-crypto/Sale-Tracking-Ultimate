@@ -17,6 +17,8 @@ import {
   createPurchase,
   createSale,
   getSettings,
+  changeEntryFund,
+  createTransfer,
   withTx,
 } from "@/lib/services";
 import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
@@ -206,7 +208,8 @@ export type OrderPayload = {
   items: { productId: string; quantity: number; price: number }[];
   discount?: number;
   paid: number;
-  method: "CASH" | "BANK";
+  /** "CASH" hoặc mã tài khoản ngân hàng */
+  method: string;
   dueDate: string;
   note: string;
   updateCost?: boolean;
@@ -227,7 +230,7 @@ export async function submitSale(p: OrderPayload): Promise<ActionState> {
       items: p.items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), price: Number(i.price) })),
       discount: Number(p.discount ?? 0),
       paid: Number(p.paid),
-      method: p.method === "BANK" ? "BANK" : "CASH",
+      fund: String(p.method ?? "CASH"),
       dueDate: optDay(p.dueDate),
       note: p.note.trim(),
       allowNegativeStock: settings.allowNegativeStock,
@@ -254,7 +257,7 @@ export async function submitPurchase(p: OrderPayload): Promise<ActionState> {
       supplierId: p.partyId || null,
       items: p.items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), cost: Number(i.price) })),
       paid: Number(p.paid),
-      method: p.method === "BANK" ? "BANK" : "CASH",
+      fund: String(p.method ?? "CASH"),
       dueDate: optDay(p.dueDate),
       note: p.note.trim(),
       updateCost: p.updateCost !== false,
@@ -282,7 +285,7 @@ export async function submitCash(_: ActionState, f: FormData): Promise<ActionSta
       date: parseDay(s(f, "date")),
       type,
       amount: n(f, "amount"),
-      method: s(f, "method") === "BANK" ? "BANK" : "CASH",
+      fund: s(f, "method") || "CASH",
       category: s(f, "category"),
       customerId: s(f, "customerId") || null,
       supplierId: s(f, "supplierId") || null,
@@ -305,8 +308,59 @@ export async function deleteCashEntry(id: string) {
   if (!e) return;
   // Phiếu lập cùng lúc với đơn thì phải hủy đơn; phiếu thu / trả nợ về sau thì xóa riêng được
   if (isOrderEntry(e)) throw new Error("Phiếu gắn với đơn hàng, hãy hủy đơn thay vì xóa phiếu.");
-  await prisma.cashEntry.delete({ where: { id } });
+  // Chuyển quỹ gồm hai phiếu, xóa cả hai để tổng tiền không lệch
+  await prisma.cashEntry.deleteMany({ where: e.transferId ? { transferId: e.transferId } : { id } });
   refresh();
+}
+
+export async function submitTransfer(_: ActionState, f: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    await createTransfer({ date: parseDay(s(f, "date")), from: s(f, "from"), to: s(f, "to"), amount: n(f, "amount"), note: s(f, "note"), userName: user.name });
+    refresh();
+    return { ok: "Đã chuyển quỹ." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function moveCashEntry(_: ActionState, f: FormData): Promise<ActionState> {
+  await requireAdmin();
+  try {
+    await changeEntryFund(s(f, "id"), s(f, "method"));
+    refresh();
+    return { ok: "Đã đổi quỹ." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function saveBankAccount(_: ActionState, f: FormData): Promise<ActionState> {
+  await requireAdmin();
+  try {
+    const id = s(f, "id");
+    const bankName = s(f, "bankName");
+    const accountNumber = s(f, "accountNumber").replace(/[\s.-]/g, "");
+    if (!bankName) return { error: "Nhập tên ngân hàng." };
+    if (!/^[0-9A-Za-z]{4,30}$/.test(accountNumber)) return { error: "Số tài khoản chỉ gồm chữ số và chữ cái, từ 4 ký tự." };
+    const data = {
+      bankName,
+      accountNumber,
+      name: s(f, "name") || `${bankName} ${accountNumber.slice(-4)}`,
+      holder: s(f, "holder"),
+      openingBalance: n(f, "openingBalance"),
+      note: s(f, "note"),
+      active: s(f, "active") !== "false",
+    };
+    const same = await prisma.bankAccount.findFirst({ where: { id: { not: id }, accountNumber, bankName: { equals: bankName, mode: "insensitive" } } });
+    if (same) return { error: "Tài khoản này đã có trong danh sách." };
+    if (id) await prisma.bankAccount.update({ where: { id }, data });
+    else await prisma.bankAccount.create({ data });
+    refresh();
+    return { ok: "Đã lưu tài khoản ngân hàng." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
 }
 
 /* ---------- Cài đặt ---------- */

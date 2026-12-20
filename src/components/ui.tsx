@@ -1,7 +1,9 @@
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
 import Link from "next/link";
 import { getI18n } from "@/lib/i18n-server";
+import { isoDay } from "@/lib/format";
 import Filters from "./Filters";
+import QuickRanges from "./QuickRanges";
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
@@ -62,9 +64,10 @@ export async function Pager({ page, pages, base, params }: { page: number; pages
   };
   return (
     <div className="no-print flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm sm:justify-end">
-      {page > 1 && <Link className="btn btn-sm" href={href(page - 1)}><ChevronLeft />{t("Trước")}</Link>}
+      {/* <a> thay cho <Link>: xem QuickRanges */}
+      {page > 1 && <a className="btn btn-sm" href={href(page - 1)}><ChevronLeft />{t("Trước")}</a>}
       <span className="text-muted">{t("Trang {page}/{pages}", { page, pages })}</span>
-      {page < pages && <Link className="btn btn-sm" href={href(page + 1)}>{t("Sau")}<ChevronRight /></Link>}
+      {page < pages && <a className="btn btn-sm" href={href(page + 1)}>{t("Sau")}<ChevronRight /></a>}
     </div>
   );
 }
@@ -73,7 +76,7 @@ export async function Pager({ page, pages, base, params }: { page: number; pages
 export async function DateFilter({ from, to, q, extra, placeholder }: { from: string; to: string; q?: string; extra?: React.ReactNode; placeholder?: string }) {
   const { t } = await getI18n();
   return (
-    <Filters q={q} placeholder={placeholder}>
+    <Filters q={q} placeholder={placeholder} footer={<QuickRanges from={from} to={to} today={isoDay()} />}>
       <div>
         <label className="label" htmlFor="from">{t("Từ ngày")}</label>
         <input type="date" id="from" name="from" defaultValue={from} className="input" />

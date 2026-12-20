@@ -2,7 +2,9 @@
 import { Minus, Plus, ScanBarcode, Search, Trash2, Truck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState, OrderPayload } from "@/app/(app)/actions";
+import { indexOf, search } from "@/lib/search";
 import { CarrierForm, QuickPartyForm, QuickProductForm } from "./EntityForms";
+import FundSelect, { type FundOpt } from "./FundSelect";
 import { useI18n } from "./I18nProvider";
 import MoneyInput from "./MoneyInput";
 import { ProductThumb } from "./ProductImage";
@@ -14,8 +16,6 @@ export type CarrierOpt = { id: string; name: string; code: string };
 /** price: null khi chưa gõ giá, lúc đó lấy giá đã lưu của sản phẩm (hiện mờ trong ô) */
 type Line = { key: number; productId: string; quantity: number; price: number | null };
 
-const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
-
 function merge<T extends { id: string }>(saved: T[], added: T[]) {
   const known = new Set(saved.map((x) => x.id));
   return [...saved, ...added.filter((x) => !known.has(x.id))];
@@ -26,6 +26,7 @@ export default function OrderForm({
   products: savedProducts,
   parties: savedParties,
   carriers: savedCarriers,
+  accounts,
   categories,
   isAdmin,
   allowNegativeStock,
@@ -37,6 +38,7 @@ export default function OrderForm({
   products: ProductOpt[];
   parties: PartyOpt[];
   carriers: CarrierOpt[];
+  accounts: FundOpt[];
   categories: string[];
   isAdmin: boolean;
   allowNegativeStock: boolean;
@@ -65,7 +67,7 @@ export default function OrderForm({
   const [date, setDate] = useState(today);
   const [discount, setDiscount] = useState(0);
   const [paid, setPaid] = useState<number | null>(null);
-  const [method, setMethod] = useState<"CASH" | "BANK">("CASH");
+  const [method, setMethod] = useState("CASH");
   const [dueDate, setDueDate] = useState("");
   const [note, setNote] = useState("");
   const [updateCost, setUpdateCost] = useState(true);
@@ -91,16 +93,12 @@ export default function OrderForm({
   const remaining = total - paidValue;
   const party = parties.find((p) => p.id === partyId);
 
-  const results = useMemo(() => {
-    const q = norm(query.trim());
-    if (!q) return products.slice(0, 30);
-    return products.filter((p) => norm(`${p.name} ${p.sku} ${p.barcode ?? ""}`).includes(q)).slice(0, 30);
-  }, [query, products]);
-
-  const partyResults = useMemo(() => {
-    const q = norm(partyQuery.trim());
-    return parties.filter((p) => !q || norm(`${p.name} ${p.code} ${p.phone}`).includes(q)).slice(0, 20);
-  }, [partyQuery, parties]);
+  const productIndex = useMemo(() => indexOf(products, (p) => ({ name: p.name, codes: [p.sku, p.barcode] })), [products]);
+  const partyIndex = useMemo(() => indexOf(parties, (p) => ({ name: p.name, codes: [p.code, p.phone] })), [parties]);
+  const found = useMemo(() => search(productIndex, query), [query, productIndex]);
+  const foundParties = useMemo(() => search(partyIndex, partyQuery), [partyQuery, partyIndex]);
+  const results = found.items.slice(0, 30);
+  const partyResults = foundParties.items.slice(0, 20);
 
   function addProduct(p: ProductOpt, price: number | null = null) {
     setLines((ls) => {
@@ -120,7 +118,8 @@ export default function OrderForm({
     // Máy quét mã vạch gõ mã rồi nhấn Enter: khớp đúng mã vạch/SKU thì thêm ngay
     const exact = products.find((p) => p.barcode === q || p.sku.toLowerCase() === q.toLowerCase());
     if (exact) return addProduct(exact);
-    if (results.length === 1) addProduct(results[0]);
+    // Kết quả gần đúng thì người dùng phải tự bấm chọn
+    if (results.length === 1 && !found.fuzzy) addProduct(results[0]);
   }
 
   function update(key: number, patch: Partial<Line>) {
@@ -197,9 +196,9 @@ export default function OrderForm({
             <ScanBarcode className="pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
             {showList && (
               <div className={`${popup} max-h-80`}>
-                {results.length === 0 && (
+                {(results.length === 0 || found.fuzzy) && (
                   <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-muted">
-                    {t("Không tìm thấy sản phẩm.")}
+                    {t(found.fuzzy ? "Không có kết quả khớp hẳn. Gần giống:" : "Không tìm thấy sản phẩm.")}
                     <button type="button" className="link cursor-pointer" onMouseDown={(e) => e.preventDefault()} onClick={() => newProductRef.current?.click()}>{t("Tạo sản phẩm mới")}</button>
                   </div>
                 )}
@@ -311,9 +310,9 @@ export default function OrderForm({
               </div>
               {partyQuery && (
                 <div className={`${popup} max-h-60`}>
-                  {partyResults.length === 0 && (
+                  {(partyResults.length === 0 || foundParties.fuzzy) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-muted">
-                      {t("Không tìm thấy.")}
+                      {t(foundParties.fuzzy ? "Không có kết quả khớp hẳn. Gần giống:" : "Không tìm thấy.")}
                       <button type="button" className="link cursor-pointer" onClick={() => newPartyRef.current?.click()}>{t(isSale ? "Tạo khách hàng mới" : "Tạo nhà cung cấp mới")}</button>
                     </div>
                   )}
@@ -348,11 +347,8 @@ export default function OrderForm({
             <MoneyInput className="input" value={paidValue} onChange={(v) => setPaid(v ?? 0)} />
           </label>
           <label>
-            <span className="label">{t("Hình thức")}</span>
-            <select className="input" value={method} onChange={(e) => setMethod(e.target.value as "CASH" | "BANK")}>
-              <option value="CASH">{t("Tiền mặt")}</option>
-              <option value="BANK">{t("Chuyển khoản")}</option>
-            </select>
+            <span className="label">{t(isSale ? "Thu vào" : "Chi từ")}</span>
+            <FundSelect accounts={accounts} value={method} onChange={(e) => setMethod(e.target.value)} />
           </label>
           <label>
             <span className="label">{t("Ngày")}</span>

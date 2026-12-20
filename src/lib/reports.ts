@@ -1,11 +1,11 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { CARRIER_PAY, num } from "./format";
+import { CARRIER_PAY, TRANSFER, num } from "./format";
 import { liveShipment } from "./services";
 
 /** Các loại phiếu chi KHÔNG phải chi phí kinh doanh (là thanh toán hàng / công nợ) */
-export const NON_EXPENSE = ["Nhập hàng", "Trả nợ NCC", "Trả lại khách", CARRIER_PAY];
+export const NON_EXPENSE = ["Nhập hàng", "Trả nợ NCC", "Trả lại khách", CARRIER_PAY, TRANSFER];
 
 /** Phí vận chuyển ghi trên các đơn bán và đơn mua, tính là chi phí vào ngày của đơn dù đã trả đối tác hay chưa */
 const ORDER_SHIPPING = "Vận chuyển theo đơn";

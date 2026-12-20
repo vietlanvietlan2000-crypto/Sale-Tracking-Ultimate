@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useI18n } from "./I18nProvider";
 
 /** Thanh lọc dạng GET form. Trên điện thoại chỉ hiện ô tìm kiếm, các ô còn lại mở bằng nút lọc. */
-export default function Filters({ q, placeholder, children }: { q?: string; placeholder?: string; children?: React.ReactNode }) {
+export default function Filters({ q, placeholder, children, footer }: { q?: string; placeholder?: string; children?: React.ReactNode; /** Luôn hiện, kể cả trên điện thoại */ footer?: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(q === undefined);
   return (
@@ -22,6 +22,7 @@ export default function Filters({ q, placeholder, children }: { q?: string; plac
         {children}
         <button className="btn col-span-2">{t("Lọc")}</button>
       </div>
+      {footer}
     </form>
   );
 }

@@ -1,9 +1,10 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { Prisma, type CashEntry, type PayMethod } from "@prisma/client";
 import { allocatePayments } from "./allocate";
 import { prisma } from "./db";
 import { nextCode } from "./codes";
-import { CARRIER_PAY, CARRIER_REFUND, money, num } from "./format";
+import { CARRIER_PAY, CARRIER_REFUND, TRANSFER, money, num } from "./format";
 
 type Tx = Prisma.TransactionClient;
 
@@ -18,6 +19,18 @@ export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
       if (!retry || attempt >= 3) throw e;
     }
   }
+}
+
+/** Nơi tiền vào hoặc ra: "CASH", mã một tài khoản ngân hàng, hoặc "BANK" khi cửa hàng chưa khai báo tài khoản nào */
+async function resolveFund(tx: Tx, fund: string): Promise<{ method: PayMethod; bankAccountId: string | null }> {
+  if (fund === "CASH") return { method: "CASH", bankAccountId: null };
+  if (!fund || fund === "BANK") {
+    if (await tx.bankAccount.count({ where: { active: true } })) throw new Error("Hãy chọn tài khoản ngân hàng.");
+    return { method: "BANK", bankAccountId: null };
+  }
+  const account = await tx.bankAccount.findUnique({ where: { id: fund } });
+  if (!account?.active) throw new Error("Tài khoản ngân hàng không tồn tại hoặc đã ngừng dùng.");
+  return { method: "BANK", bankAccountId: account.id };
 }
 
 export type LineInput = { productId: string; quantity: number; price: number };
@@ -59,7 +72,8 @@ export type SaleInput = {
   items: LineInput[];
   discount: number;
   paid: number;
-  method: PayMethod;
+  /** Xem resolveFund */
+  fund: string;
   dueDate: Date | null;
   note: string;
   allowNegativeStock: boolean;
@@ -127,7 +141,7 @@ export async function createSale(input: SaleInput) {
           date: input.date,
           type: "IN",
           amount: input.paid,
-          method: input.method,
+          ...(await resolveFund(tx, input.fund)),
           category: "Bán hàng",
           customerId: input.customerId,
           saleId: sale.id,
@@ -159,7 +173,8 @@ export type PurchaseInput = {
   supplierId: string | null;
   items: { productId: string; quantity: number; cost: number }[];
   paid: number;
-  method: PayMethod;
+  /** Xem resolveFund */
+  fund: string;
   dueDate: Date | null;
   note: string;
   updateCost: boolean;
@@ -216,7 +231,7 @@ export async function createPurchase(input: PurchaseInput) {
           date: input.date,
           type: "OUT",
           amount: input.paid,
-          method: input.method,
+          ...(await resolveFund(tx, input.fund)),
           category: "Nhập hàng",
           supplierId: input.supplierId,
           purchaseId: purchase.id,
@@ -246,7 +261,8 @@ export type CashInput = {
   date: Date;
   type: "IN" | "OUT";
   amount: number;
-  method: PayMethod;
+  /** Xem resolveFund */
+  fund: string;
   category: string;
   customerId: string | null;
   supplierId: string | null;
@@ -261,6 +277,7 @@ export type CashInput = {
 export async function createCashEntry(input: CashInput) {
   if (!(input.amount > 0)) throw new Error("Số tiền phải lớn hơn 0.");
   if (!input.category.trim()) throw new Error("Hãy chọn loại thu/chi.");
+  if (input.category.trim() === TRANSFER) throw new Error("Hãy dùng nút Chuyển quỹ để chuyển tiền giữa các quỹ.");
   const forCarrier = input.category.trim() === (input.type === "OUT" ? CARRIER_PAY : CARRIER_REFUND);
   if (forCarrier && !input.carrierId) throw new Error("Hãy chọn đối tác vận chuyển.");
   return withTx(async (tx) => {
@@ -287,7 +304,7 @@ export async function createCashEntry(input: CashInput) {
         date: input.date,
         type: input.type,
         amount: input.amount,
-        method: input.method,
+        ...(await resolveFund(tx, input.fund)),
         category: input.category.trim(),
         customerId,
         supplierId,
@@ -300,6 +317,43 @@ export async function createCashEntry(input: CashInput) {
       },
     });
   });
+}
+
+/** Chuyển tiền giữa hai quỹ: một phiếu chi ở quỹ đi và một phiếu thu ở quỹ đến, luôn đi cùng nhau */
+export async function createTransfer(input: { date: Date; from: string; to: string; amount: number; note: string; userName: string }) {
+  if (!(input.amount > 0)) throw new Error("Số tiền phải lớn hơn 0.");
+  if (input.from === input.to) throw new Error("Quỹ đi và quỹ đến phải khác nhau.");
+  return withTx(async (tx) => {
+    const transferId = randomUUID();
+    const [from, to] = [await resolveFund(tx, input.from), await resolveFund(tx, input.to)];
+    const common = { date: input.date, amount: input.amount, category: TRANSFER, transferId, note: input.note, createdBy: input.userName };
+    await tx.cashEntry.create({ data: { ...common, ...from, type: "OUT", code: await nextCode(tx, "PC", input.date) } });
+    await tx.cashEntry.create({ data: { ...common, ...to, type: "IN", code: await nextCode(tx, "PT", input.date) } });
+  });
+}
+
+/** Đổi quỹ của một phiếu đã lập; số tiền và công nợ giữ nguyên */
+export async function changeEntryFund(id: string, fund: string) {
+  return withTx(async (tx) => {
+    const entry = await tx.cashEntry.findUnique({ where: { id } });
+    if (!entry) throw new Error("Không tìm thấy phiếu.");
+    if (entry.transferId) throw new Error("Phiếu chuyển quỹ thì hãy xóa và lập lại.");
+    await tx.cashEntry.update({ where: { id }, data: await resolveFund(tx, fund) });
+  });
+}
+
+/** Số dư từng quỹ = số dư ban đầu + thu − chi. `unassigned`: phiếu chuyển khoản chưa gắn tài khoản (null nếu không có phiếu nào). */
+export async function fundBalances() {
+  const [accounts, groups] = await Promise.all([
+    prisma.bankAccount.findMany({ orderBy: [{ active: "desc" }, { createdAt: "asc" }] }),
+    prisma.cashEntry.groupBy({ by: ["method", "bankAccountId", "type"], _sum: { amount: true } }),
+  ]);
+  const net = (rows: typeof groups) => rows.reduce((s, g) => s + (g.type === "IN" ? 1 : -1) * num(g._sum.amount), 0);
+  const cash = net(groups.filter((g) => g.method === "CASH"));
+  const loose = groups.filter((g) => g.method === "BANK" && !g.bankAccountId);
+  const list = accounts.map((a) => ({ ...a, openingBalance: num(a.openingBalance), balance: num(a.openingBalance) + net(groups.filter((g) => g.bankAccountId === a.id)) }));
+  const bank = list.reduce((s, a) => s + a.balance, 0) + net(loose);
+  return { cash, accounts: list, unassigned: loose.length ? net(loose) : null, bank, total: cash + bank };
 }
 
 /**
@@ -358,8 +412,11 @@ export async function carrierDebts(ids?: string[]) {
   return map;
 }
 
+type PaidEntry = CashEntry & { bankAccount: { name: string } | null };
+const withFund = { bankAccount: { select: { name: true } } };
+
 /** Một lần thanh toán của đơn. `amount` là phần tính cho đơn này, có thể nhỏ hơn số tiền của cả phiếu. */
-export type OrderPayment = { entry: CashEntry | null; amount: number };
+export type OrderPayment = { entry: PaidEntry | null; amount: number };
 
 export const sumPaid = (payments: OrderPayment[] = []) => Math.round(payments.reduce((s, p) => s + p.amount, 0) * 100) / 100;
 
@@ -369,7 +426,7 @@ export const remainingOf = (total: Prisma.Decimal, payments?: OrderPayment[]) =>
 const byDate = [{ date: "asc" as const }, { createdAt: "asc" as const }];
 
 type PartyOrder = { id: string; partyId: string | null; total: number };
-type PartyCash = { entry: CashEntry; partyId: string | null; orderId: string | null; refund: boolean };
+type PartyCash = { entry: PaidEntry; partyId: string | null; orderId: string | null; refund: boolean };
 
 /** Phân bổ theo từng khách / NCC; đơn không có khách thì chỉ tính phiếu gắn trực tiếp với đơn */
 function paymentsByOrder(parties: { id: string; openingDebt: Prisma.Decimal }[], orders: PartyOrder[], cash: PartyCash[]) {
@@ -397,7 +454,7 @@ export async function salePayments(saleIds: string[], db: Tx = prisma) {
   const [customers, sales, cash] = await Promise.all([
     db.customer.findMany({ where: { id: { in: ids } }, select: { id: true, openingDebt: true } }),
     db.sale.findMany({ where: { status: "COMPLETED", ...scope }, orderBy: byDate, select: { id: true, customerId: true, total: true } }),
-    db.cashEntry.findMany({ where: { OR: [{ customerId: { in: ids } }, { customerId: null, saleId: { in: saleIds } }] }, orderBy: byDate }),
+    db.cashEntry.findMany({ where: { OR: [{ customerId: { in: ids } }, { customerId: null, saleId: { in: saleIds } }] }, orderBy: byDate, include: withFund }),
   ]);
   return paymentsByOrder(
     customers,
@@ -414,7 +471,7 @@ export async function purchasePayments(purchaseIds: string[], db: Tx = prisma) {
   const [suppliers, purchases, cash] = await Promise.all([
     db.supplier.findMany({ where: { id: { in: ids } }, select: { id: true, openingDebt: true } }),
     db.purchase.findMany({ where: { status: "COMPLETED", ...scope }, orderBy: byDate, select: { id: true, supplierId: true, total: true } }),
-    db.cashEntry.findMany({ where: { OR: [{ supplierId: { in: ids } }, { supplierId: null, purchaseId: { in: purchaseIds } }] }, orderBy: byDate }),
+    db.cashEntry.findMany({ where: { OR: [{ supplierId: { in: ids } }, { supplierId: null, purchaseId: { in: purchaseIds } }] }, orderBy: byDate, include: withFund }),
   ]);
   return paymentsByOrder(
     suppliers,

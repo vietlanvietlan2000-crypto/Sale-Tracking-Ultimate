@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getUser } from "@/lib/auth";
 import { dateVN, isoDay, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
+import { bankAccountOptions } from "@/lib/options";
 import { getSettings, purchasePayments, remainingOf, sumPaid } from "@/lib/services";
 import ActionButton from "@/components/ActionButton";
 import CashForm from "@/components/CashForm";
@@ -17,11 +18,12 @@ import { cancelPurchaseAction } from "../../actions";
 export default async function PurchaseDetail({ params }: { params: Promise<{ id: string }> }) {
   const { t, money, qty } = await getI18n();
   const { id } = await params;
-  const [p, settings, user, allPayments] = await Promise.all([
+  const [p, settings, user, allPayments, accounts] = await Promise.all([
     prisma.purchase.findUnique({ where: { id }, include: { supplier: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     purchasePayments([id]),
+    bankAccountOptions(),
   ]);
   if (!p) notFound();
   const payments = allPayments.get(id) ?? [];
@@ -34,7 +36,7 @@ export default async function PurchaseDetail({ params }: { params: Promise<{ id:
         <Link href="/mua-hang/moi" className="btn"><Plus />{t("Đơn mới")}</Link>
         <PrintButton />
         {p.supplier && remaining > 0 && (
-          <CashForm key={remaining} type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={{ id: p.supplier.id, name: p.supplier.name, code: p.supplier.code }} purchaseId={p.id} maxAmount={remaining} defaultCategory="Trả nợ NCC" defaultAmount={remaining} trigger={<><HandCoins />{t("Trả tiền")}</>} triggerClass="btn btn-primary" />
+          <CashForm accounts={accounts} key={remaining} type="OUT" today={isoDay()} categories={["Trả nợ NCC"]} fixedSupplier={{ id: p.supplier.id, name: p.supplier.name, code: p.supplier.code }} purchaseId={p.id} maxAmount={remaining} defaultCategory="Trả nợ NCC" defaultAmount={remaining} trigger={<><HandCoins />{t("Trả tiền")}</>} triggerClass="btn btn-primary" />
         )}
         {user?.role === "ADMIN" && p.status === "COMPLETED" && (
           <ActionButton action={cancelPurchaseAction.bind(null, p.id)} confirm={t("Hủy đơn mua này? Số lượng sẽ bị trừ khỏi kho và các phiếu chi, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>

@@ -11,7 +11,7 @@ Phần mềm quản lý bán hàng chạy trên giao diện web: nhập **đơn 
 | Tổng quan | Doanh thu hôm nay / tháng, lợi nhuận, tiền mặt & ngân hàng, công nợ, biểu đồ 14 ngày, hàng sắp hết |
 | Đơn bán | Tìm sản phẩm không cần gõ dấu, quét mã vạch (máy quét USB), chiết khấu, khách trả một phần → tự ghi nợ, in hóa đơn |
 | Đơn mua | Nhập hàng từ nhà cung cấp, tự cộng kho, tự tính lại giá vốn bình quân, ghi nợ NCC |
-| Sổ quỹ | Phiếu thu / phiếu chi, tách quỹ tiền mặt và ngân hàng, tồn đầu kỳ – cuối kỳ. Tiền bán hàng, nhập hàng tự vào sổ |
+| Sổ quỹ | Phiếu thu / phiếu chi theo quỹ tiền mặt và từng tài khoản ngân hàng, chuyển tiền giữa các quỹ, tồn đầu kỳ – cuối kỳ. Tiền bán hàng, nhập hàng tự vào sổ |
 | Sản phẩm & kho | Giá vốn, giá bán, tồn kho, cảnh báo sắp hết, kiểm kê điều chỉnh tồn |
 | Khách hàng / NCC | Công nợ hiện tại, hạn mức, sổ chi tiết công nợ từng người, thu nợ / trả nợ một chạm |
 | Báo cáo | Doanh thu, giá vốn, lợi nhuận gộp, chi phí theo loại, lợi nhuận ròng, sản phẩm bán chạy |
