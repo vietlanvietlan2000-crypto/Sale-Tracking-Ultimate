@@ -48,6 +48,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       <div className="card print-area mx-auto max-w-3xl p-5 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div>
+            <img src="/icon-lyn.png" alt="LYN authentic" className="logo-lyn mb-3 w-56 max-w-full" />
             <div className="text-xl font-bold">{settings.shopName}</div>
             {settings.shopAddress && <div className="text-sm text-muted">{settings.shopAddress}</div>}
             {settings.shopPhone && <div className="text-sm text-muted">{t("ĐT")}: {settings.shopPhone}</div>}

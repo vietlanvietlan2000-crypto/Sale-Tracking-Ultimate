@@ -14,7 +14,8 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center py-8">
         <form action={action} className="card w-full max-w-md space-y-5 p-6 sm:p-8">
           <div className="text-center">
-            <img src="/icon-192.png" alt="" className="mx-auto size-16 rounded-2xl shadow-[0_6px_24px_rgba(var(--fx),.45)]" />
+            <img src="/icon-192.png" alt="" className="mx-auto size-16 rounded-2xl shadow-[0_6px_24px_rgba(var(--fx),.45)] lyn:hidden" />
+            <img src="/icon-lyn.png" alt="LYN authentic" className="logo-lyn mx-auto mb-6 hidden w-72 max-w-full lyn:block" />
             <div className="brand-name mt-4 text-2xl"><span className="neon pr-1">Sale Tracking Ultimate</span></div>
             <p className="mt-1.5 text-sm text-muted">{t("Bán hàng, kho, quỹ và công nợ ở cùng một nơi.")}</p>
           </div>

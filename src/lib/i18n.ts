@@ -7,6 +7,10 @@ export type Key = keyof typeof en;
 
 export const LANG_COOKIE = "st_lang";
 export const THEME_COOKIE = "st_theme";
+/** lyn: giao diện màu hồng của LYN authentic */
+export const THEMES = ["light", "dark", "lyn"] as const;
+export type Theme = (typeof THEMES)[number];
+export const isTheme = (v?: string): v is Theme => THEMES.includes(v as Theme);
 export const FX_COOKIE = "st_fx";
 
 /** Thông báo từ máy chủ có kèm số liệu */

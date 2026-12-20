@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant lyn (&:where([data-theme="lyn"], [data-theme="lyn"] *));
 
 /* Cùng phong cách với AI Bench: sáng = trắng – xanh dương, tối = đen – neon xanh/tím.
    --card hơi trong để thấy nền động; --surface đặc, dùng cho hộp thoại và danh sách bật lên. */
@@ -65,6 +66,37 @@
   --grid: rgba(34, 211, 238, 0.06);
   --orb1: rgba(34, 211, 238, 0.16);
   --orb2: rgba(192, 132, 252, 0.15);
+}
+/* Giao diện LYN: màu hồng, đỏ mận, vàng và kiểu hình dán viền trắng */
+[data-theme="lyn"] {
+  --bg: #ffeef3;
+  --bg2: #fff8fa;
+  --card: rgba(255, 255, 255, 0.96);
+  --surface: #ffffff;
+  --field: #fff7f9;
+  --raised: #ffeaf0;
+  --line: #f7cbd8;
+  --text: #33101b;
+  --muted: #7a4a58;
+  --accent: #e01050;
+  --accent2: #ff4f86;
+  --accent-hover: #c40a43;
+  --on-accent: #ffffff;
+  --accent-text: #d00c49;
+  --accent-soft: #ffe4ec;
+  --good: #14763a;
+  --good-soft: #e2f6e8;
+  --warn: #855600;
+  --warn-soft: #fff3c9;
+  --bad: #b93a0c;
+  --bad-soft: #ffece2;
+  --head: #e01050;
+  --shadow: 0 6px 20px rgba(163, 0, 51, 0.1);
+  --fx: 244, 26, 93;
+  --fx2: 255, 210, 31;
+  --plum: #a30033;
+  --crown: #ffd21f;
+  --ink: #3b0a16;
 }
 
 @theme inline {
@@ -209,6 +241,36 @@ dialog.sheet { @apply m-auto w-[min(580px,calc(100vw-2rem))] rounded-2xl border 
 }
 [data-theme="dark"] .topbar { border-image: linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent) 1; }
 
+/* Logo là hình đen nền trong: đổi sang trắng trên nền tối và trên đầu trang hồng, khi in luôn là màu đen */
+:is([data-theme="dark"], [data-theme="lyn"] header.topbar) .logo-lyn { filter: invert(1); }
+
+/* ----- Giao diện LYN: chữ tròn, nút có gờ nổi, đầu trang hồng, vàng chỉ dùng cho mục đang chọn ----- */
+[data-theme="lyn"] {
+  .page-title, .card-title, .brand-name, dialog.sheet h2 { font-family: "Baloo 2", "Segoe UI", sans-serif; letter-spacing: 0; }
+  .page-title { font-weight: 800; color: var(--plum); }
+  .card-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+  .brand-name { font-style: normal; font-weight: 800; text-transform: none; }
+
+  .card { border: 2px solid #fff; border-radius: 20px; box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+  dialog.sheet { border-color: #fff; }
+  .btn { border-radius: 999px; font-weight: 600; }
+  .btn-primary { font-weight: 700; box-shadow: 0 3px 0 var(--plum); }
+  .btn-primary:not(:disabled):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plum); }
+  .input { border-radius: 14px; }
+  .seg { border-radius: 999px; }
+
+  .tech-bg { background: radial-gradient(1100px 600px at 80% -5%, var(--bg2), transparent 70%), var(--bg); animation: none !important; }
+  .tech-bg > div { display: none !important; }
+
+  /* Nền hồng chỉ ở thanh đầu trang; các nhóm nút trắng bên trong giữ màu chữ bình thường */
+  header.topbar { --text: #fff; --muted: #fff; --accent-text: #fff; --good: #a8ffc4; color: #fff; border-bottom: 4px solid var(--plum); }
+  header.topbar .brand-name { font-size: 1.375rem; }
+  header.topbar :is(.seg, .icon-btn, .theme-menu) { --text: #33101b; --muted: #7a4a58; --accent-text: #d00c49; border-color: transparent; }
+  header.topbar :is([aria-current="page"], .seg-item[aria-pressed="true"]) { background: var(--crown); color: var(--ink); }
+  header.topbar :focus-visible { outline-color: var(--crown); }
+  header.topbar .seg :focus-visible { outline-color: var(--plum); outline-offset: -3px; }
+}
+
 /* Chuyển động chỉ chạy trên màn hình lớn khi bật hiệu ứng, để điện thoại không hao pin */
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
   html:not([data-fx="off"]) {
@@ -230,10 +292,11 @@ dialog.sheet { @apply m-auto w-[min(580px,calc(100vw-2rem))] rounded-2xl border 
 @keyframes border-flow { to { background-position: 300% 0; } }
 
 @media print {
-  /* Luôn in nền trắng chữ đen, kể cả khi đang dùng giao diện tối */
-  :root, [data-theme="dark"] { color-scheme: light; --bg: #fff; --card: #fff; --surface: #fff; --field: #fff; --raised: #fff; --accent: #000; --shadow: none; --warn: #000; --line: #cfd6dd; --text: #000; --muted: #444; --good: #000; --bad: #000; --accent-text: #000; }
+  /* Luôn in nền trắng chữ đen, kể cả khi đang dùng giao diện tối hoặc LYN */
+  :root, [data-theme="dark"], [data-theme="lyn"] { --plum: #000; color-scheme: light; --bg: #fff; --card: #fff; --surface: #fff; --field: #fff; --raised: #fff; --accent: #000; --shadow: none; --warn: #000; --line: #cfd6dd; --text: #000; --muted: #444; --good: #000; --bad: #000; --accent-text: #000; }
   .no-print, .tech-bg, .card::before { display: none !important; }
   .neon { background: none !important; color: #000 !important; }
+  .logo-lyn { filter: none !important; }
   .glow { color: #000 !important; text-shadow: none !important; }
   .print-area { border: 0 !important; padding: 0 !important; max-width: none !important; }
   .rise { animation: none; }

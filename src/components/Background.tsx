@@ -9,7 +9,7 @@ const GLYPHS = "0123456789₫%+-=#<>/";
 const LINK = 150;
 const glyph = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
 
-/** Nền động kiểu AI Bench: mạng hạt nối nhau và dòng số rơi. Đứng yên khi tắt hiệu ứng, trên điện thoại hoặc máy đặt giảm chuyển động. */
+/** Nền động kiểu AI Bench: mạng hạt nối nhau và dòng số rơi; giao diện LYN thì là các nét và chấm tròn trôi nhẹ. Đứng yên khi tắt hiệu ứng, trên điện thoại hoặc máy đặt giảm chuyển động. */
 export default function Background() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -19,7 +19,7 @@ export default function Background() {
     if (!cv || !cx) return;
     const root = document.documentElement;
     const still = matchMedia("(prefers-reduced-motion: reduce), (max-width: 1023px)");
-    let W = 0, H = 0, raf = 0, last = 0, c1 = "", c2 = "";
+    let W = 0, H = 0, raf = 0, last = 0, c1 = "", c2 = "", lyn = false;
     let nodes: Node[] = [], packets: Packet[] = [], streams: Stream[] = [];
 
     const newStream = (anywhere: boolean): Stream => ({
@@ -30,9 +30,32 @@ export default function Background() {
       s: Array.from({ length: 24 }, glyph),
     });
 
+    const drift = (p: Node) => {
+      p.x += p.vx;
+      p.y += p.vy;
+      if (p.x < 0 || p.x > W) p.vx *= -1;
+      if (p.y < 0 || p.y > H) p.vy *= -1;
+    };
+
     function draw(move: boolean) {
       if (!cx) return;
       cx.clearRect(0, 0, W, H);
+      if (lyn) {
+        cx.lineCap = "round";
+        nodes.forEach((p, i) => {
+          if (i % 2) return;
+          if (move) drift(p);
+          const size = p.r * 5, angle = i + p.x / 160;
+          const dx = i % 4 ? 0 : Math.cos(angle) * size, dy = i % 4 ? 0 : Math.sin(angle) * size;
+          cx.strokeStyle = `rgba(${i % 6 ? c1 : c2},${i % 6 ? 0.14 : 0.4})`;
+          cx.lineWidth = size;
+          cx.beginPath();
+          cx.moveTo(p.x - dx, p.y - dy);
+          cx.lineTo(p.x + dx, p.y + dy);
+          cx.stroke();
+        });
+        return;
+      }
       cx.font = "13px Consolas, monospace";
       streams.forEach((st, k) => {
         if (move) {
@@ -47,12 +70,7 @@ export default function Background() {
         }
         if (st.y - st.len * 16 > H) streams[k] = newStream(false);
       });
-      if (move) for (const p of nodes) {
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.x < 0 || p.x > W) p.vx *= -1;
-        if (p.y < 0 || p.y > H) p.vy *= -1;
-      }
+      if (move) nodes.forEach(drift);
       cx.lineWidth = 1;
       for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
         const a = nodes[i], b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -93,6 +111,7 @@ export default function Background() {
       const css = getComputedStyle(root);
       c1 = css.getPropertyValue("--fx").trim();
       c2 = css.getPropertyValue("--fx2").trim();
+      lyn = root.dataset.theme === "lyn";
       if (root.dataset.fx === "off") cx?.clearRect(0, 0, W, H);
       else if (still.matches) draw(false);
       else raf = requestAnimationFrame(loop);

@@ -49,8 +49,9 @@ export default function Nav({ shopName, userName, isAdmin, logout }: { shopName:
 
   const brand = (
     <Link href="/" className="flex min-w-0 items-center gap-3">
-      <img src="/icon-192.png" alt="" className="size-10 rounded-xl shadow-[0_3px_10px_rgba(var(--fx),.35)] lg:size-11" />
-      <span className="min-w-0">
+      <img src="/icon-192.png" alt="" className="size-10 rounded-xl shadow-[0_3px_10px_rgba(var(--fx),.35)] lg:size-11 lyn:hidden" />
+      <img src="/icon-lyn.png" alt="LYN authentic" className="logo-lyn hidden h-11 w-auto shrink-0 lg:h-14 lyn:block" />
+      <span className="min-w-0 lyn:max-lg:hidden">
         <span className="brand-name neon block truncate pr-1 text-base lg:text-xl">{shopName}</span>
         <span className="block truncate text-xs font-semibold text-accent-text">Sale Tracking Ultimate</span>
       </span>
