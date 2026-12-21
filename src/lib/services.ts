@@ -35,11 +35,11 @@ async function resolveFund(tx: Tx, fund: string): Promise<{ method: PayMethod; b
 
 export type LineInput = { productId: string; quantity: number; price: number };
 
-/** Một đối tác vận chuyển của đơn và phí phải trả họ */
-export type ShipmentInput = { carrierId: string; fee: number };
+/** Một đối tác vận chuyển của đơn và phí phải trả họ. `fund`: quỹ chi tiền trả luôn (xem resolveFund), để trống thì ghi nợ đối tác. */
+export type ShipmentInput = { carrierId: string; fee: number; fund: string };
 
-/** Ghi phí vận chuyển cho đơn. Phí là chi phí của cửa hàng: không cộng vào tổng tiền của khách, của NCC hay giá vốn. */
-async function addShipments(tx: Tx, order: { saleId: string } | { purchaseId: string }, shipments: ShipmentInput[], userName: string) {
+/** Ghi phí vận chuyển cho đơn, lập luôn phiếu chi nếu có chọn quỹ. Phí là chi phí của cửa hàng: không cộng vào tổng tiền của khách, của NCC hay giá vốn. */
+async function addShipments(tx: Tx, order: { saleId: string } | { purchaseId: string }, shipments: ShipmentInput[], paidBy: { orderCode: string; date: Date; userName: string }) {
   if (!shipments.length) return;
   for (const s of shipments) {
     if (!s.carrierId) throw new Error("Hãy chọn đối tác vận chuyển.");
@@ -47,15 +47,34 @@ async function addShipments(tx: Tx, order: { saleId: string } | { purchaseId: st
   }
   const ids = [...new Set(shipments.map((s) => s.carrierId))];
   if ((await tx.carrier.count({ where: { id: { in: ids }, active: true } })) !== ids.length) throw new Error("Đối tác vận chuyển không tồn tại hoặc đã ngừng hợp tác.");
-  await tx.shipment.createMany({ data: shipments.map((s) => ({ ...order, carrierId: s.carrierId, fee: s.fee, createdBy: userName })) });
+  const { orderCode, date, userName } = paidBy;
+  for (const s of shipments) {
+    const shipment = await tx.shipment.create({ data: { ...order, carrierId: s.carrierId, fee: s.fee, createdBy: userName } });
+    if (!s.fund) continue;
+    // Không gắn saleId / purchaseId: đó là tiền khách trả hoặc trả NCC, còn đây là tiền trả đối tác vận chuyển
+    await tx.cashEntry.create({
+      data: {
+        code: await nextCode(tx, "PC", date),
+        date,
+        type: "OUT",
+        amount: s.fee,
+        ...(await resolveFund(tx, s.fund)),
+        category: CARRIER_PAY,
+        carrierId: s.carrierId,
+        shipmentId: shipment.id,
+        note: `Phí vận chuyển đơn ${orderCode}`,
+        createdBy: userName,
+      },
+    });
+  }
 }
 
-/** Thêm phí vận chuyển cho đơn đã lưu */
-export async function addOrderShipment(input: ShipmentInput & { saleId: string | null; purchaseId: string | null; userName: string }) {
+/** Thêm phí vận chuyển cho đơn đã lưu; trả luôn thì phiếu chi ghi ngày `today` */
+export async function addOrderShipment(input: ShipmentInput & { saleId: string | null; purchaseId: string | null; today: Date; userName: string }) {
   return withTx(async (tx) => {
     const order = input.saleId ? await tx.sale.findUnique({ where: { id: input.saleId } }) : input.purchaseId ? await tx.purchase.findUnique({ where: { id: input.purchaseId } }) : null;
     if (order?.status !== "COMPLETED") throw new Error("Không thể thêm phí vận chuyển cho đơn này.");
-    await addShipments(tx, input.saleId ? { saleId: order.id } : { purchaseId: order.id }, [input], input.userName);
+    await addShipments(tx, input.saleId ? { saleId: order.id } : { purchaseId: order.id }, [input], { orderCode: order.code, date: input.today, userName: input.userName });
   });
 }
 
@@ -130,7 +149,7 @@ export async function createSale(input: SaleInput) {
         },
       },
     });
-    await addShipments(tx, { saleId: sale.id }, input.shipments, input.userName);
+    await addShipments(tx, { saleId: sale.id }, input.shipments, { orderCode: code, date: input.date, userName: input.userName });
     for (const [pid, q] of need) {
       await tx.product.update({ where: { id: pid }, data: { stock: { decrement: q } } });
     }
@@ -154,7 +173,7 @@ export async function createSale(input: SaleInput) {
   });
 }
 
-/** Hủy đơn bán: trả hàng về kho, xóa các phiếu thu gắn với đơn */
+/** Hủy đơn bán: trả hàng về kho, xóa các phiếu thu và phiếu chi phí vận chuyển của đơn */
 export async function cancelSale(id: string) {
   return withTx(async (tx) => {
     const sale = await tx.sale.findUnique({ where: { id }, include: { items: true } });
@@ -163,7 +182,7 @@ export async function cancelSale(id: string) {
     for (const i of sale.items) {
       await tx.product.update({ where: { id: i.productId }, data: { stock: { increment: i.quantity } } });
     }
-    await tx.cashEntry.deleteMany({ where: { saleId: id } });
+    await tx.cashEntry.deleteMany({ where: { OR: [{ saleId: id }, { shipment: { saleId: id } }] } });
     return tx.sale.update({ where: { id }, data: { status: "CANCELLED" } });
   });
 }
@@ -209,7 +228,7 @@ export async function createPurchase(input: PurchaseInput) {
         items: { create: input.items.map((i) => ({ productId: i.productId, quantity: i.quantity, cost: i.cost })) },
       },
     });
-    await addShipments(tx, { purchaseId: purchase.id }, input.shipments, input.userName);
+    await addShipments(tx, { purchaseId: purchase.id }, input.shipments, { orderCode: code, date: input.date, userName: input.userName });
     for (const i of input.items) {
       const p = byId.get(i.productId)!;
       if (input.updateCost) {
@@ -252,7 +271,7 @@ export async function cancelPurchase(id: string) {
     for (const i of p.items) {
       await tx.product.update({ where: { id: i.productId }, data: { stock: { decrement: i.quantity } } });
     }
-    await tx.cashEntry.deleteMany({ where: { purchaseId: id } });
+    await tx.cashEntry.deleteMany({ where: { OR: [{ purchaseId: id }, { shipment: { purchaseId: id } }] } });
     return tx.purchase.update({ where: { id }, data: { status: "CANCELLED" } });
   });
 }

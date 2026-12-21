@@ -131,6 +131,8 @@ model Shipment {
   fee        Decimal   @db.Decimal(15, 2)
   createdBy  String?
   createdAt  DateTime  @default(now())
+  /// Có khi phí được trả ngay trong đơn; không có thì phí nằm trong công nợ đối tác
+  payment    CashEntry?
 
   @@index([carrierId])
   @@index([saleId])
@@ -247,6 +249,9 @@ model CashEntry {
   sale       Sale?     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   purchaseId String?
   purchase   Purchase? @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  /// Phiếu chi trả phí vận chuyển lập ngay trong đơn
+  shipmentId String?   @unique
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   note       String    @default("")
   createdBy  String?
   createdAt  DateTime  @default(now())

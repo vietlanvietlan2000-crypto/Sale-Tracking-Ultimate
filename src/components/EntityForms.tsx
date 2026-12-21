@@ -1,6 +1,7 @@
 "use client";
 import { ClipboardCheck, PackagePlus, Pencil, Plus, Truck, UserPlus } from "lucide-react";
 import FormDialog, { Field } from "./FormDialog";
+import FundSelect, { type FundOpt } from "./FundSelect";
 import { useI18n } from "./I18nProvider";
 import MoneyInput from "./MoneyInput";
 import { ImageField } from "./ProductImage";
@@ -119,7 +120,7 @@ export function CarrierForm({ c, triggerClass, onCreated }: { c?: CarrierRow; tr
 }
 
 /** Thêm phí vận chuyển cho đơn đã lưu */
-export function ShipmentForm({ order, carriers }: { order: { saleId: string } | { purchaseId: string }; carriers: { id: string; name: string }[] }) {
+export function ShipmentForm({ order, carriers, accounts }: { accounts: FundOpt[]; order: { saleId: string } | { purchaseId: string }; carriers: { id: string; name: string }[] }) {
   const { t } = useI18n();
   return (
     <FormDialog trigger={<><Truck />{t("Thêm phí vận chuyển")}</>} triggerClass="btn btn-sm" title={t("Thêm phí vận chuyển")} action={addShipment}>
@@ -129,6 +130,7 @@ export function ShipmentForm({ order, carriers }: { order: { saleId: string } | 
           <select name="carrierId" className="input" required defaultValue=""><option value="">{t("— Chọn đối tác —")}</option>{carriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </Field>
         <Field label={t("Phí vận chuyển")} className="max-sm:col-span-2"><MoneyInput name="fee" min={1} required className="input" /></Field>
+        <Field label={t("Trả phí từ")} className="col-span-2"><FundSelect name="fund" accounts={accounts} none={t("Chưa trả, ghi nợ đối tác")} /></Field>
       </div>
     </FormDialog>
   );

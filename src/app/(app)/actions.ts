@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireAdmin, requireUser, startSession } from "@/lib/auth";
 import { nextPartyCode, nextSku } from "@/lib/codes";
-import { isOrderEntry, num, parseDay } from "@/lib/format";
+import { isOrderEntry, isoDay, num, parseDay } from "@/lib/format";
 import { deleteImage, uploadImage } from "@/lib/storage";
 import { passwordProblem } from "@/lib/password";
 import { clearAttempt, takeAttempt } from "@/lib/throttle";
@@ -186,7 +186,7 @@ export async function saveCarrier(_: ActionState, f: FormData): Promise<ActionSt
 export async function addShipment(_: ActionState, f: FormData): Promise<ActionState> {
   const user = await requireUser();
   try {
-    await addOrderShipment({ saleId: s(f, "saleId") || null, purchaseId: s(f, "purchaseId") || null, carrierId: s(f, "carrierId"), fee: n(f, "fee"), userName: user.name });
+    await addOrderShipment({ saleId: s(f, "saleId") || null, purchaseId: s(f, "purchaseId") || null, carrierId: s(f, "carrierId"), fee: n(f, "fee"), fund: s(f, "fund"), today: parseDay(isoDay()), userName: user.name });
     refresh();
     return { ok: "Đã thêm phí vận chuyển." };
   } catch (e) {
@@ -214,10 +214,10 @@ export type OrderPayload = {
   note: string;
   updateCost?: boolean;
   /** Trang tạo đơn mở từ bản cũ của app không gửi mục này */
-  shipments?: { carrierId: string; fee: number }[];
+  shipments?: { carrierId: string; fee: number; /** Để trống: chưa trả, ghi nợ đối tác */ fund?: string }[];
 };
 
-const shipmentsOf = (p: OrderPayload) => (p.shipments ?? []).map((x) => ({ carrierId: String(x.carrierId), fee: Number(x.fee) }));
+const shipmentsOf = (p: OrderPayload) => (p.shipments ?? []).map((x) => ({ carrierId: String(x.carrierId), fee: Number(x.fee), fund: String(x.fund ?? "") }));
 
 export async function submitSale(p: OrderPayload): Promise<ActionState> {
   const user = await requireUser();

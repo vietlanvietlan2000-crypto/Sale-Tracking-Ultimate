@@ -58,7 +58,7 @@ export default function OrderForm({
   const carriers = useMemo(() => merge(savedCarriers, newCarriers), [savedCarriers, newCarriers]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [lines, setLines] = useState<Line[]>([]);
-  const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: number | null }[]>([]);
+  const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: number | null; /** Quỹ trả phí; "" là chưa trả */ fund: string }[]>([]);
   const [query, setQuery] = useState("");
   const [showList, setShowList] = useState(false);
   const [partyId, setPartyId] = useState("");
@@ -131,10 +131,10 @@ export default function OrderForm({
     setShipments((xs) => {
       // Vừa tạo đối tác mới thì điền vào dòng còn trống, nếu có
       const blank = carrierId ? xs.find((x) => !x.carrierId) : undefined;
-      return blank ? xs.map((x) => (x === blank ? { ...x, carrierId } : x)) : [...xs, { key, carrierId, fee: null }];
+      return blank ? xs.map((x) => (x === blank ? { ...x, carrierId } : x)) : [...xs, { key, carrierId, fee: null, fund: "" }];
     });
   }
-  const updateShipment = (key: number, patch: { carrierId?: string; fee?: number | null }) => setShipments((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const updateShipment = (key: number, patch: { carrierId?: string; fee?: number | null; fund?: string }) => setShipments((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
   function save() {
     setError("");
@@ -157,7 +157,7 @@ export default function OrderForm({
         dueDate,
         note,
         updateCost,
-        shipments: used.map((x) => ({ carrierId: x.carrierId, fee: x.fee ?? 0 })),
+        shipments: used.map((x) => ({ carrierId: x.carrierId, fee: x.fee ?? 0, fund: x.fund })),
       });
       if (res?.error) setError(tr(res.error));
       if (res?.goto) {
@@ -371,13 +371,17 @@ export default function OrderForm({
               : carriers.length > 0 && <button type="button" className="btn btn-sm" onClick={() => addShipment()}><Plus />{t("Chọn đối tác")}</button>}
           </div>
           {shipments.map((x) => (
-            <div key={x.key} className="rise flex items-center gap-2">
+            <div key={x.key} className="rise flex flex-wrap items-center gap-2">
               <select className="input min-w-0 flex-1" aria-label={t("Đối tác vận chuyển")} value={x.carrierId} onChange={(e) => updateShipment(x.key, { carrierId: e.target.value })}>
                 <option value="">{t("— Chọn đối tác —")}</option>
                 {carriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
               <MoneyInput className="input max-w-28" aria-label={t("Phí vận chuyển")} placeholder={t("Phí")} value={x.fee} onChange={(fee) => updateShipment(x.key, { fee })} />
               <button type="button" className="icon-btn -mx-1.5 text-muted hover:bg-bad-soft hover:text-bad" onClick={() => setShipments((xs) => xs.filter((y) => y.key !== x.key))} aria-label={t("Bỏ đối tác này")}><Trash2 /></button>
+              <label className="flex w-full items-center gap-2 text-sm">
+                <span className="shrink-0 text-muted">{t("Trả phí từ")}</span>
+                <FundSelect className="input min-w-0 flex-1" accounts={accounts} none={t("Chưa trả, ghi nợ đối tác")} value={x.fund} onChange={(e) => updateShipment(x.key, { fund: e.target.value })} />
+              </label>
             </div>
           ))}
           {/* Chưa dùng tới thì chỉ chiếm một dòng, để nút lưu đơn không bị đẩy khỏi màn hình */}

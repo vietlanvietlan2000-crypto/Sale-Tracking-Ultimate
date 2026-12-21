@@ -26,9 +26,9 @@ Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sả
 - **Công nợ khách** = nợ đầu kỳ + tổng đơn bán − tiền đã thu của khách (+ tiền trả lại khách).
 - **Công nợ NCC** = nợ đầu kỳ + tổng đơn mua − tiền đã trả NCC (+ tiền NCC hoàn lại).
 - **Công nợ vận chuyển** = nợ đầu kỳ + phí vận chuyển của các đơn chưa hủy − tiền đã trả đối tác (+ tiền đối tác hoàn lại).
-- **Phí vận chuyển** ghi trên đơn bán / đơn mua (một đơn có thể có nhiều đối tác) là chi phí kinh doanh vào ngày của đơn, dù đã trả đối tác hay chưa. Không cộng vào tiền khách trả, nợ NCC hay giá vốn.
+- **Phí vận chuyển** ghi trên đơn bán / đơn mua (một đơn có thể có nhiều đối tác) là chi phí kinh doanh vào ngày của đơn, dù đã trả đối tác hay chưa. Không cộng vào tiền khách trả, nợ NCC hay giá vốn. Khi ghi phí có thể chọn quỹ (tiền mặt hoặc tài khoản ngân hàng) để trả luôn: app tự lập phiếu chi "Trả phí vận chuyển"; không chọn thì phí nằm trong công nợ đối tác.
 - **Thanh toán của đơn**: thu tiền ngay trên đơn thì trừ đúng đơn đó; thu nợ chung ở trang khách hàng / sổ quỹ thì trừ nợ đầu kỳ trước, rồi tới đơn cũ nhất. Đơn mua với NCC tính tương tự. Đơn chỉ "Hoàn thành" khi đã trả đủ.
-- **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó. Phí vận chuyển của đơn hủy không còn tính vào chi phí và công nợ.
+- **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó. Phí vận chuyển của đơn hủy không còn tính vào chi phí và công nợ; phiếu chi đã trả phí đó cũng bị xóa.
 - **Lợi nhuận ròng** = doanh thu − giá vốn lúc bán − chi phí. Phiếu chi loại "Nhập hàng", "Trả nợ NCC", "Trả phí vận chuyển", "Trả lại khách" không tính là chi phí.
 
 ## Cài đặt trên máy tính (Windows / macOS)

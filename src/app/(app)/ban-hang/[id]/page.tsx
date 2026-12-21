@@ -19,7 +19,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
   const { t, money, qty } = await getI18n();
   const { id } = await params;
   const [sale, settings, user, allPayments, accounts] = await Promise.all([
-    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } }),
+    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } }, payment: { select: { code: true, method: true, bankAccount: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     salePayments([id]),
