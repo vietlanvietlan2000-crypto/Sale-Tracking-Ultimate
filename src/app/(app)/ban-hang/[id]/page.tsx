@@ -19,7 +19,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
   const { t, money, qty } = await getI18n();
   const { id } = await params;
   const [sale, settings, user, allPayments, accounts] = await Promise.all([
-    prisma.sale.findUnique({ where: { id }, include: { customer: true, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } }, payment: { select: { code: true, method: true, bankAccount: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } } } }),
+    prisma.sale.findUnique({ where: { id }, include: { customer: true, preOrder: { select: { id: true, code: true } }, items: { include: { product: true } }, shipments: { include: { carrier: { select: { name: true } }, payment: { select: { code: true, method: true, bankAccount: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } } } }),
     getSettings(),
     getUser(),
     salePayments([id]),
@@ -41,7 +41,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
           <CashForm accounts={accounts} key={remaining} type="IN" today={isoDay()} categories={["Thu nợ khách"]} fixedCustomer={{ id: sale.customer.id, name: sale.customer.name, code: sale.customer.code }} saleId={sale.id} maxAmount={remaining} defaultCategory="Thu nợ khách" defaultAmount={remaining} trigger={<><HandCoins />{t("Thu tiền")}</>} triggerClass="btn btn-primary" />
         )}
         {user?.role === "ADMIN" && sale.status === "COMPLETED" && (
-          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>
+          <ActionButton action={cancelSaleAction.bind(null, sale.id)} confirm={sale.preOrder ? t("Hủy đơn này? Hàng được trả về kho, các phiếu thu và phí vận chuyển của đơn bị xóa khỏi sổ. Đơn đặt {code} mở lại, tiền cọc giữ nguyên.", { code: sale.preOrder.code }) : t("Hủy đơn này? Hàng sẽ được trả về kho và các phiếu thu, phí vận chuyển của đơn sẽ bị xóa khỏi sổ.")}>{t("Hủy đơn")}</ActionButton>
         )}
       </PageHeader>
 
@@ -97,6 +97,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
           <OrderShipping shipments={sale.shipments} order={{ saleId: sale.id }} editable={sale.status === "COMPLETED"} isAdmin={user?.role === "ADMIN"} />
           {user?.role === "ADMIN" && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận gộp")}</span><span className="font-medium tabular-nums">{money(profit)}</span></div>}
           {user?.role === "ADMIN" && shipping > 0 && <div className="flex justify-between"><span className="text-muted">{t("Lợi nhuận sau phí vận chuyển")}</span><span className={`font-medium tabular-nums ${profit < shipping ? "text-bad" : "text-good"}`}>{money(profit - shipping)}</span></div>}
+          {sale.preOrder && <div className="flex justify-between"><span className="text-muted">{t("Chuyển từ đơn đặt")}</span><Link href={`/dat-hang/${sale.preOrder.id}`} className="link">{sale.preOrder.code}</Link></div>}
           <div className="flex justify-between"><span className="text-muted">{t("Người tạo")}</span><span>{sale.createdBy ?? "—"}</span></div>
       </div>
     </>

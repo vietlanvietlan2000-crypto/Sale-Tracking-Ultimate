@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
 import Link from "next/link";
 import { getI18n } from "@/lib/i18n-server";
-import { isoDay } from "@/lib/format";
+import { daysUntil, isoDay, num } from "@/lib/format";
 import Filters from "./Filters";
 import QuickRanges from "./QuickRanges";
 
@@ -44,6 +44,19 @@ export async function StatusBadge({ status, remaining }: { status: string; remai
   if (status === "CANCELLED") return <span className="badge badge-mute">{t("Đã hủy")}</span>;
   if (remaining > 0) return <span className="badge badge-warn">{t("Còn nợ")}</span>;
   return <span className="badge badge-good">{t("Hoàn thành")}</span>;
+}
+
+type Qty = Parameters<typeof num>[0];
+/** Đơn đặt trước: "Đã có hàng" khi tồn kho đủ cho mọi món trong đơn (chưa trừ phần các đơn đặt khác) */
+export async function PreOrderBadge({ order }: { order: { status: string; expectedAt: Date | null; items: { productId: string; quantity: Qty; product: { stock: Qty } }[] } }) {
+  const { t } = await getI18n();
+  if (order.status === "CANCELLED") return <span className="badge badge-mute">{t("Đã hủy")}</span>;
+  if (order.status === "DONE") return <span className="badge badge-good">{t("Đã giao")}</span>;
+  const need = new Map<string, number>();
+  for (const i of order.items) need.set(i.productId, (need.get(i.productId) ?? 0) + num(i.quantity));
+  if (order.items.every((i) => num(i.product.stock) >= need.get(i.productId)!)) return <span className="badge badge-good">{t("Đã có hàng")}</span>;
+  if (order.expectedAt && daysUntil(order.expectedAt) < 0) return <span className="badge badge-bad">{t("Trễ {n} ngày", { n: -daysUntil(order.expectedAt) })}</span>;
+  return <span className="badge badge-warn">{t("Chờ hàng về")}</span>;
 }
 
 export async function PayBadge({ total, paid }: { total: number; paid: number }) {

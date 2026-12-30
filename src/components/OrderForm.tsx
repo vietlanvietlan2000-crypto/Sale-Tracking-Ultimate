@@ -16,6 +16,9 @@ export type CarrierOpt = { id: string; name: string; code: string };
 /** price: null khi chưa gõ giá, lúc đó lấy giá đã lưu của sản phẩm (hiện mờ trong ô) */
 type Line = { key: number; productId: string; quantity: number; price: number | null };
 
+/** Nội dung điền sẵn. preOrder: đang chuyển đơn đặt này thành đơn bán, deposit là tiền khách đã cọc. */
+export type OrderStart = { lines: Omit<Line, "key">[]; partyId?: string; guestName?: string; discount?: number; note?: string; preOrder?: { id: string; code: string; deposit: number } };
+
 function merge<T extends { id: string }>(saved: T[], added: T[]) {
   const known = new Set(saved.map((x) => x.id));
   return [...saved, ...added.filter((x) => !known.has(x.id))];
@@ -33,8 +36,10 @@ export default function OrderForm({
   uploads,
   today,
   submit,
+  start: initial,
 }: {
-  mode: "sale" | "purchase";
+  /** preorder: đơn đặt trước, giống đơn bán nhưng không trừ kho; "Khách trả" là tiền cọc */
+  mode: "sale" | "purchase" | "preorder";
   products: ProductOpt[];
   parties: PartyOpt[];
   carriers: CarrierOpt[];
@@ -46,9 +51,13 @@ export default function OrderForm({
   uploads: boolean;
   today: string;
   submit: (p: OrderPayload) => Promise<ActionState>;
+  start?: OrderStart;
 }) {
   const { t, tr, money } = useI18n();
-  const isSale = mode === "sale";
+  const isPre = mode === "preorder";
+  const isSale = mode !== "purchase";
+  const formMode = isSale ? "sale" : "purchase";
+  const deposit = initial?.preOrder?.deposit ?? 0;
   // Vừa tạo ngay trên màn hình này; gộp vào để dùng được liền, không phải chờ danh sách từ máy chủ
   const [newProducts, setNewProducts] = useState<ProductOpt[]>([]);
   const [newParties, setNewParties] = useState<PartyOpt[]>([]);
@@ -57,19 +66,19 @@ export default function OrderForm({
   const parties = useMemo(() => merge(savedParties, newParties), [savedParties, newParties]);
   const carriers = useMemo(() => merge(savedCarriers, newCarriers), [savedCarriers, newCarriers]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(() => (initial?.lines ?? []).map((l, i) => ({ ...l, key: -1 - i })));
   const [shipments, setShipments] = useState<{ key: number; carrierId: string; fee: number | null; /** Quỹ trả phí; "" là chưa trả */ fund: string }[]>([]);
   const [query, setQuery] = useState("");
   const [showList, setShowList] = useState(false);
-  const [partyId, setPartyId] = useState("");
+  const [partyId, setPartyId] = useState(initial?.partyId ?? "");
   const [partyQuery, setPartyQuery] = useState("");
-  const [guestName, setGuestName] = useState("");
+  const [guestName, setGuestName] = useState(initial?.guestName ?? "");
   const [date, setDate] = useState(today);
-  const [discount, setDiscount] = useState(0);
+  const [discount, setDiscount] = useState(initial?.discount ?? 0);
   const [paid, setPaid] = useState<number | null>(null);
   const [method, setMethod] = useState("CASH");
   const [dueDate, setDueDate] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initial?.note ?? "");
   const [updateCost, setUpdateCost] = useState(true);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
@@ -89,8 +98,10 @@ export default function OrderForm({
   const disc = isSale ? Math.min(Math.max(discount, 0), subtotal) : 0;
   const total = subtotal - disc;
   const shippingTotal = shipments.reduce((s, x) => s + (x.fee ?? 0), 0);
-  const paidValue = paid ?? total;
-  const remaining = total - paidValue;
+  /** Còn phải trả sau khi trừ tiền đã cọc */
+  const due = Math.max(total - deposit, 0);
+  const paidValue = paid ?? (isPre ? 0 : due);
+  const remaining = due - paidValue;
   const party = parties.find((p) => p.id === partyId);
 
   const productIndex = useMemo(() => indexOf(products, (p) => ({ name: p.name, codes: [p.sku, p.barcode] })), [products]);
@@ -142,6 +153,7 @@ export default function OrderForm({
     // Không có giá để gợi ý thì phải gõ giá; hàng tặng thì gõ số 0
     const unpriced = lines.find((l) => l.price === null && !savedPrice(l));
     if (unpriced) return setError(t(isSale ? "Chưa nhập đơn giá cho {name}. Hàng tặng thì gõ 0." : "Chưa nhập giá nhập cho {name}. Hàng tặng thì gõ 0.", { name: byId.get(unpriced.productId)?.name ?? "" }));
+    if (isPre && !partyId && !guestName.trim()) return setError(tr("Hãy chọn khách hàng hoặc nhập tên người đặt."));
     const used = shipments.filter((x) => x.carrierId || x.fee);
     if (used.some((x) => !x.carrierId)) return setError(tr("Hãy chọn đối tác vận chuyển."));
     if (used.some((x) => !((x.fee ?? 0) > 0))) return setError(tr("Phí vận chuyển phải lớn hơn 0."));
@@ -157,6 +169,7 @@ export default function OrderForm({
         dueDate,
         note,
         updateCost,
+        preOrderId: initial?.preOrder?.id,
         shipments: used.map((x) => ({ carrierId: x.carrierId, fee: x.fee ?? 0, fund: x.fund })),
       });
       if (res?.error) setError(tr(res.error));
@@ -171,7 +184,7 @@ export default function OrderForm({
 
   const saveButton = (
     <button type="button" className="btn btn-primary min-h-12 flex-1 text-base sm:min-h-12 lg:w-full" disabled={pending} onClick={save}>
-      {pending ? t("Đang lưu…") : t(isSale ? "Lưu đơn bán" : "Lưu đơn mua")}
+      {pending ? t("Đang lưu…") : t(isPre ? "Lưu đơn đặt" : isSale ? "Lưu đơn bán" : "Lưu đơn mua")}
     </button>
   );
   const popup = "absolute inset-x-0 top-full z-20 mt-2 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-xl";
@@ -227,7 +240,7 @@ export default function OrderForm({
             )}
           </div>
           <QuickProductForm
-            mode={mode}
+            mode={formMode}
             isAdmin={isAdmin}
             query={query}
             categories={categories}
@@ -253,7 +266,7 @@ export default function OrderForm({
           <ul className="divide-y divide-line">
             {lines.map((l) => {
               const p = byId.get(l.productId)!;
-              const low = isSale && l.quantity > p.stock;
+              const low = isSale && !isPre && l.quantity > p.stock;
               return (
                 <li key={l.key} className="rise grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto_8.5rem_8rem_auto]">
                   <div className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
@@ -294,7 +307,7 @@ export default function OrderForm({
               <div className="flex gap-2">
                 <input className="input min-w-0 flex-1" aria-label={t(isSale ? "Khách hàng" : "Nhà cung cấp")} placeholder={t(isSale ? "Tìm tên, số điện thoại" : "Tìm nhà cung cấp")} value={partyQuery} onChange={(e) => setPartyQuery(e.target.value)} />
                 <QuickPartyForm
-                  mode={mode}
+                  mode={formMode}
                   isAdmin={isAdmin}
                   query={partyQuery || guestName}
                   triggerClass="btn shrink-0 px-3"
@@ -324,7 +337,7 @@ export default function OrderForm({
                 </div>
               )}
               {isSale && !partyQuery && (
-                <input className="input mt-2" aria-label={t("Tên khách lẻ (không bắt buộc)")} placeholder={t("Hoặc tên khách lẻ (không bắt buộc)")} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                <input className="input mt-2" aria-label={t(isPre ? "Tên người đặt" : "Tên khách lẻ (không bắt buộc)")} placeholder={t(isPre ? "Hoặc nhập tên người đặt" : "Hoặc tên khách lẻ (không bắt buộc)")} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
               )}
             </>
           )}
@@ -338,13 +351,20 @@ export default function OrderForm({
               <MoneyInput className="input max-w-36" value={discount} onChange={(v) => setDiscount(v ?? 0)} />
             </label>
           )}
-          <div className="flex items-baseline justify-between"><span className="font-medium">{t("Cần thanh toán")}</span><span className="text-2xl font-bold tabular-nums">{money(total)}</span></div>
+          {deposit > 0 && (
+            <>
+              <div className="flex justify-between"><span className="text-muted">{t("Tổng cộng")}</span><span className="tabular-nums">{money(total)}</span></div>
+              <div className="flex justify-between text-good"><span>{t("Đã cọc")}</span><span className="tabular-nums">−{money(deposit)}</span></div>
+            </>
+          )}
+          <div className="flex items-baseline justify-between"><span className="font-medium">{t(isPre ? "Tổng cộng" : "Cần thanh toán")}</span><span className="text-2xl font-bold tabular-nums">{money(due)}</span></div>
+          {deposit > total && <p className="rounded-xl bg-bad-soft px-3.5 py-2.5 text-bad">{tr("Tiền khách đã cọc lớn hơn tổng đơn. Hãy kiểm tra lại số lượng và giá.")}</p>}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <label>
-            <span className="label">{t(isSale ? "Khách trả" : "Đã trả NCC")}</span>
-            <MoneyInput className="input" value={paidValue} onChange={(v) => setPaid(v ?? 0)} />
+            <span className="label">{t(isPre ? "Khách đặt cọc" : isSale ? "Khách trả" : "Đã trả NCC")}</span>
+            <MoneyInput className="input" value={isPre ? paid : paidValue} onChange={(v) => setPaid(v ?? 0)} />
           </label>
           <label>
             <span className="label">{t(isSale ? "Thu vào" : "Chi từ")}</span>
@@ -355,14 +375,15 @@ export default function OrderForm({
             <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label>
-            <span className="label">{t("Hạn thanh toán")}</span>
-            <input type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={remaining <= 0} />
+            <span className="label">{t(isPre ? "Dự kiến hàng về" : "Hạn thanh toán")}</span>
+            <input type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!isPre && remaining <= 0} />
           </label>
         </div>
-        {remaining > 0 && (
+        {isPre && lines.length > 0 && <p className="flex justify-between gap-3 rounded-xl bg-accent-soft px-3.5 py-2.5 text-sm"><span>{t("Còn lại khi giao hàng")}</span><b className="tabular-nums">{money(remaining)}</b></p>}
+        {!isPre && remaining > 0 && (
           <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">{t("Còn nợ")}: <b>{money(remaining)}</b>. {party ? "" : t(isSale ? "Hãy chọn khách hàng để ghi nợ." : "Hãy chọn nhà cung cấp.")}</p>
         )}
-        <fieldset className="space-y-2.5 border-t border-line pt-4">
+        {!isPre && <fieldset className="space-y-2.5 border-t border-line pt-4">
           <legend className="sr-only">{t("Chi phí vận chuyển")}</legend>
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="flex items-center gap-2 font-semibold" aria-hidden><Truck className="size-4 text-accent-text" />{t("Chi phí vận chuyển")}</span>
@@ -405,7 +426,7 @@ export default function OrderForm({
               </p>
             </>
           )}
-        </fieldset>
+        </fieldset>}
         {!isSale && (
           <label className="flex items-center gap-2.5 text-sm">
             <input type="checkbox" className="size-5 accent-accent" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />
@@ -426,7 +447,7 @@ export default function OrderForm({
         <div className="flex items-center gap-4">
           <div>
             <div className="text-xs text-muted">{t("{n} mặt hàng", { n: lines.length })}</div>
-            <div className="text-lg font-bold tabular-nums">{money(total)}</div>
+            <div className="text-lg font-bold tabular-nums">{money(due)}</div>
           </div>
           {saveButton}
         </div>

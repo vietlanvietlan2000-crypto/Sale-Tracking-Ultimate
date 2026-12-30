@@ -3,12 +3,12 @@ import { getI18n } from "@/lib/i18n-server";
 import type { OrderPayment } from "@/lib/services";
 
 /** Lịch sử các lần thanh toán, in kèm trên hóa đơn */
-export default async function PaymentHistory({ payments }: { payments: OrderPayment[] }) {
+export default async function PaymentHistory({ payments, title }: { payments: OrderPayment[]; title?: string }) {
   const { t, tr, money } = await getI18n();
   if (payments.length === 0) return null;
   return (
     <div className="mt-6">
-      <div className="card-title mb-1">{t("Lịch sử thanh toán ({n} lần)", { n: payments.length })}</div>
+      <div className="card-title mb-1">{title ?? t("Lịch sử thanh toán ({n} lần)", { n: payments.length })}</div>
       <div className="-mx-4">
         <table className="table stack">
           <thead><tr><th>{t("Lần")}</th><th>{t("Ngày")}</th><th>{t("Phiếu")}</th><th>{t("Hình thức")}</th><th className="num">{t("Số tiền")}</th></tr></thead>

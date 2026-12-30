@@ -37,10 +37,10 @@ async function shrink(file: File): Promise<File> {
 }
 
 /**
- * Ô ảnh trong form sản phẩm: chọn file, chụp, kéo thả hoặc dán. Gửi kèm form ở hai ô `image` (ảnh mới) và `imageUrl` (link đang dùng).
+ * Ô ảnh trong form sản phẩm và bảng tính giá order: chọn file, chụp, kéo thả hoặc dán. Gửi kèm form ở hai ô `image` (ảnh mới) và `imageUrl` (link đang dùng).
  * Ảnh chỉ được tải lên kho khi bấm Lưu, nên bỏ ngang không để lại file thừa.
  */
-export function ImageField({ initial = "", uploads, isAdmin, allowLink = true }: { initial?: string; uploads: boolean; isAdmin: boolean; allowLink?: boolean }) {
+export function ImageField({ initial = "", uploads, isAdmin, allowLink = true, label }: { initial?: string; uploads: boolean; isAdmin: boolean; allowLink?: boolean; label?: string }) {
   const { t } = useI18n();
   const [url, setUrl] = useState(initial);
   const [preview, setPreview] = useState("");
@@ -81,24 +81,25 @@ export function ImageField({ initial = "", uploads, isAdmin, allowLink = true }:
     }
   }, [put, t]);
 
-  // Dán ảnh được ở bất kỳ ô nào trong hộp thoại
+  // Dán ảnh được ở bất kỳ ô nào trong hộp thoại, hoặc bất kỳ đâu trên trang nếu form không nằm trong hộp thoại
   useEffect(() => {
-    const dialog = box.current?.closest("dialog");
-    if (!uploads || !dialog) return;
+    if (!uploads) return;
+    const area: HTMLElement = box.current?.closest("dialog") ?? document.body;
     const onPaste = (e: ClipboardEvent) => {
+      if (area === document.body && document.querySelector("dialog[open]")) return;
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (!file) return;
       e.preventDefault();
       void take(file);
     };
-    dialog.addEventListener("paste", onPaste);
-    return () => dialog.removeEventListener("paste", onPaste);
+    area.addEventListener("paste", onPaste);
+    return () => area.removeEventListener("paste", onPaste);
   }, [uploads, take]);
 
   const shown = preview || url;
   return (
     <div ref={box} className="col-span-2">
-      <span className="label">{t("Ảnh sản phẩm")}</span>
+      <span className="label">{label ?? t("Ảnh sản phẩm")}</span>
       <input ref={output} type="file" name="image" hidden tabIndex={-1} />
       <div
         className={`flex items-center gap-3 rounded-xl border border-dashed p-2.5 transition-colors ${over ? "border-accent bg-accent-soft" : "border-line"}`}

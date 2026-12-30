@@ -4,12 +4,14 @@ import { isoDay } from "./format";
 type Tx = Prisma.TransactionClient;
 
 /** Sinh mã chứng từ dạng BH-20261219-001, tăng dần theo ngày */
-export async function nextCode(tx: Tx, kind: "BH" | "PN" | "PT" | "PC", date: Date) {
+export async function nextCode(tx: Tx, kind: "BH" | "DH" | "PN" | "PT" | "PC", date: Date) {
   const prefix = `${kind}-${isoDay(date).replaceAll("-", "")}-`;
   const where = { code: { startsWith: prefix } };
   const last =
     kind === "BH"
       ? await tx.sale.findFirst({ where, orderBy: { code: "desc" }, select: { code: true } })
+      : kind === "DH"
+        ? await tx.preOrder.findFirst({ where, orderBy: { code: "desc" }, select: { code: true } })
       : kind === "PN"
         ? await tx.purchase.findFirst({ where, orderBy: { code: "desc" }, select: { code: true } })
         : await tx.cashEntry.findFirst({ where, orderBy: { code: "desc" }, select: { code: true } });

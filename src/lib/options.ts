@@ -5,8 +5,9 @@ import { customerDebts, supplierDebts } from "./services";
 import type { FundOpt } from "@/components/FundSelect";
 import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
 
-export async function productOptions(): Promise<ProductOpt[]> {
-  const rows = await prisma.product.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+/** `also`: mã sản phẩm luôn phải có trong danh sách dù đã ngừng bán, ví dụ hàng trong đơn đặt trước */
+export async function productOptions(also: string[] = []): Promise<ProductOpt[]> {
+  const rows = await prisma.product.findMany({ where: { OR: [{ active: true }, { id: { in: also } }] }, orderBy: { name: "asc" } });
   return rows.map((p) => ({ id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: num(p.cost), stock: num(p.stock), imageUrl: p.imageUrl }));
 }
 
@@ -15,8 +16,8 @@ export async function productCategories(): Promise<string[]> {
   return rows.map((r) => r.category);
 }
 
-export async function customerOptions(): Promise<PartyOpt[]> {
-  const [rows, debts] = await Promise.all([prisma.customer.findMany({ where: { active: true }, orderBy: { name: "asc" } }), customerDebts()]);
+export async function customerOptions(also = ""): Promise<PartyOpt[]> {
+  const [rows, debts] = await Promise.all([prisma.customer.findMany({ where: { OR: [{ active: true }, { id: also }] }, orderBy: { name: "asc" } }), customerDebts()]);
   return rows.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, debt: debts.get(c.id) ?? 0 }));
 }
 

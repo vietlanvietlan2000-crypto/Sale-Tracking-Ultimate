@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { dateVN, dayRange, isoDay, num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { dailyRevenue, profitSummary } from "@/lib/reports";
-import { carrierDebts, customerDebts, fundBalances, supplierDebts } from "@/lib/services";
+import { carrierDebts, customerDebts, fundBalances, isLow, supplierDebts } from "@/lib/services";
 import BarChart from "@/components/BarChart";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
@@ -24,12 +24,12 @@ export default async function Dashboard() {
     supplierDebts(),
     carrierDebts(),
     prisma.sale.findMany({ where: { status: "COMPLETED" }, include: { customer: true }, orderBy: { createdAt: "desc" }, take: 8 }),
-    prisma.product.findMany({ where: { active: true }, select: { id: true, name: true, stock: true, minStock: true, unit: true } }),
+    prisma.product.findMany({ where: { active: true }, select: { id: true, name: true, stock: true, minStock: true, unit: true, fromQuote: true, _count: { select: { purchaseItems: true } } } }),
   ]);
   const receivable = [...cDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const payable = [...sDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
   const carrierPayable = [...vDebts.values()].reduce((s, d) => s + Math.max(d, 0), 0);
-  const low = products.filter((p) => num(p.stock) <= num(p.minStock)).slice(0, 8);
+  const low = products.filter(isLow).slice(0, 8);
   const byDay = new Map(daily.map((d) => [d.day, d]));
   const chart = Array.from({ length: 14 }, (_, i) => {
     const day = isoDay(new Date(Date.now() - (13 - i) * 86400000));

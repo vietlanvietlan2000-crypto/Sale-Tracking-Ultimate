@@ -4,6 +4,7 @@ import { getUser } from "@/lib/auth";
 import { num } from "@/lib/format";
 import { getI18n } from "@/lib/i18n-server";
 import { indexOf, search } from "@/lib/search";
+import { isLow, preOrderedQty } from "@/lib/services";
 import { storageEnabled } from "@/lib/storage";
 import { ProductForm, StockAdjustForm, type ProductRow } from "@/components/EntityForms";
 import Filters from "@/components/Filters";
@@ -17,20 +18,21 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     ...(cat ? { category: cat } : {}),
     ...(filter === "inactive" ? { active: false } : { active: true }),
   };
-  const [raw, cats, user] = await Promise.all([
-    prisma.product.findMany({ where, orderBy: { name: "asc" } }),
+  const [raw, cats, user, ordered] = await Promise.all([
+    prisma.product.findMany({ where, orderBy: { name: "asc" }, include: { _count: { select: { purchaseItems: true } } } }),
     prisma.product.findMany({ distinct: ["category"], select: { category: true }, where: { category: { not: "" } } }),
     getUser(),
+    preOrderedQty(),
   ]);
   const { items: found, fuzzy } = search(indexOf(raw, (p) => ({ name: p.name, codes: [p.sku, p.barcode] })), q);
   const isAdmin = user?.role === "ADMIN";
   const uploads = storageEnabled();
   // Không gửi giá vốn xuống trình duyệt của nhân viên
-  let rows: ProductRow[] = found.map((p) => ({ ...p, cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
-  if (filter === "low") rows = rows.filter((p) => p.stock <= p.minStock);
+  let rows: (ProductRow & { low: boolean })[] = found.map(({ _count, fromQuote, ...p }) => ({ ...p, low: isLow({ ...p, _count, fromQuote }), cost: isAdmin ? num(p.cost) : 0, price: num(p.price), stock: num(p.stock), minStock: num(p.minStock) }));
+  if (filter === "low") rows = rows.filter((p) => p.low);
   const categories = cats.map((c) => c.category).sort();
   const stockValue = rows.reduce((s, p) => s + Math.max(p.stock, 0) * p.cost, 0);
-  const lowCount = rows.filter((p) => p.stock <= p.minStock).length;
+  const lowCount = rows.filter((p) => p.low).length;
   return (
     <>
       <PageHeader title={t("Sản phẩm & tồn kho")} subtitle={t("{n} sản phẩm", { n: rows.length })}>
@@ -70,7 +72,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <td className="hide-sm">{p.category}</td>
                   {isAdmin && <td data-label={t("Giá vốn")} className="num">{money(p.cost)}</td>}
                   <td data-label={t("Giá bán")} className="num">{money(p.price)}</td>
-                  <td data-label={t("Tồn kho")} className={`num font-medium ${p.stock <= 0 ? "text-bad" : p.stock <= p.minStock ? "text-warn" : ""}`}>{qty(p.stock)} {p.unit}</td>
+                  <td data-label={t("Tồn kho")} className={`num font-medium ${p.stock <= 0 ? "text-bad" : p.stock <= p.minStock ? "text-warn" : ""}`}><div>{qty(p.stock)} {p.unit}{ordered.has(p.id) && <div className="text-xs font-normal text-muted">{t("Khách đặt {n}", { n: qty(ordered.get(p.id)) })}</div>}</div></td>
                   {isAdmin && <td data-label={t("Giá trị tồn")} className="num">{money(Math.max(p.stock, 0) * p.cost)}</td>}
                   <td className="wide whitespace-nowrap text-right">
                     <span className="inline-flex gap-1"><ProductForm p={p} categories={categories} isAdmin={isAdmin} uploads={uploads} />{isAdmin && <StockAdjustForm p={p} />}</span>

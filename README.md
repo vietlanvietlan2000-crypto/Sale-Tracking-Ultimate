@@ -10,8 +10,10 @@ Phần mềm quản lý bán hàng chạy trên giao diện web: nhập **đơn 
 |---|---|
 | Tổng quan | Doanh thu hôm nay / tháng, lợi nhuận, tiền mặt & ngân hàng, công nợ, biểu đồ 14 ngày, hàng sắp hết |
 | Đơn bán | Tìm sản phẩm không cần gõ dấu, quét mã vạch (máy quét USB), chiết khấu, khách trả một phần → tự ghi nợ, in hóa đơn |
+| Đặt trước | Khách đặt hàng chưa về hoặc đã hết: ngày dự kiến hàng về, tiền cọc, tiền còn lại, in phiếu đặt. Hàng về thì chuyển thành đơn bán, chọn đối tác vận chuyển và thu phần còn lại |
 | Đơn mua | Nhập hàng từ nhà cung cấp, tự cộng kho, tự tính lại giá vốn bình quân, ghi nợ NCC |
 | Sổ quỹ | Phiếu thu / phiếu chi theo quỹ tiền mặt và từng tài khoản ngân hàng, chuyển tiền giữa các quỹ, tồn đầu kỳ – cuối kỳ. Tiền bán hàng, nhập hàng tự vào sổ |
+| Tính giá order | Giá USD của hàng mua ở Mỹ + thuế California → giá vốn tiền Việt; cộng phí vận chuyển theo kg → giá bán tham khảo; đính kèm ảnh món hàng. Món đã lưu tự có trong Sản phẩm & kho |
 | Sản phẩm & kho | Giá vốn, giá bán, tồn kho, cảnh báo sắp hết, kiểm kê điều chỉnh tồn |
 | Khách hàng / NCC | Công nợ hiện tại, hạn mức, sổ chi tiết công nợ từng người, thu nợ / trả nợ một chạm |
 | Báo cáo | Doanh thu, giá vốn, lợi nhuận gộp, chi phí theo loại, lợi nhuận ròng, sản phẩm bán chạy |
@@ -30,6 +32,10 @@ Nhân viên được bán hàng, nhập hàng, lập phiếu thu chi, thêm sả
 - **Thanh toán của đơn**: thu tiền ngay trên đơn thì trừ đúng đơn đó; thu nợ chung ở trang khách hàng / sổ quỹ thì trừ nợ đầu kỳ trước, rồi tới đơn cũ nhất. Đơn mua với NCC tính tương tự. Đơn chỉ "Hoàn thành" khi đã trả đủ.
 - **Hủy đơn** trả hàng về kho (hoặc trừ lại kho với đơn mua) và xóa các phiếu thu/chi gắn với đơn đó. Phí vận chuyển của đơn hủy không còn tính vào chi phí và công nợ; phiếu chi đã trả phí đó cũng bị xóa.
 - **Lợi nhuận ròng** = doanh thu − giá vốn lúc bán − chi phí. Phiếu chi loại "Nhập hàng", "Trả nợ NCC", "Trả phí vận chuyển", "Trả lại khách" không tính là chi phí.
+
+- **Đơn đặt trước** không trừ kho, chưa tính doanh thu. Tiền cọc vào sổ quỹ ngay lúc thu nhưng chưa trừ vào công nợ của khách; khi chuyển thành đơn bán thì cọc được trừ vào đúng đơn đó. Hủy đơn bán đã chuyển thì đơn đặt mở lại và giữ nguyên cọc. Hủy đơn đặt (quản trị) thì chọn số tiền trả lại khách: phần trả lại là phiếu chi "Hoàn tiền cọc", không tính là chi phí; phần giữ lại nằm trong quỹ, không tính vào lợi nhuận trên báo cáo.
+- **Hàng order trong kho**: lưu bảng tính giá thì món đó thành sản phẩm nhóm "Hàng order", tồn kho 0, giá vốn và giá bán theo bảng tính. Trùng tên với sản phẩm đang bán thì dùng luôn sản phẩm đó, không đổi giá. Hàng về thì lập đơn mua để cộng kho. Xóa bảng tính giá thì sản phẩm cũng bị xóa nếu chưa có tồn kho và chưa có đơn nào.
+- **Giá hàng order** (tính tham khảo, không cộng tồn kho hay ghi sổ quỹ): giá vốn = (giá USD + thuế) × tỷ giá; giá bán = giá vốn + cân nặng × phí mỗi kg, cộng thêm % lời nếu quản trị có đặt. Thuế để sẵn 7,25% (mức chung của bang California), sửa được theo từng món. Tỷ giá tự lấy giá bán ra của Vietcombank mỗi giờ, hoặc do quản trị đặt cố định.
 
 ## Cài đặt trên máy tính (Windows / macOS)
 
@@ -75,7 +81,7 @@ Mở trình duyệt vào **http://localhost:3000**, đăng nhập `admin` với 
 Khi app đang chạy trên máy chủ, mở địa chỉ "Trên máy con" mà `khoi-dong.bat` hiện ra (dạng `http://<địa chỉ IP máy chủ>:3000`). Nên đặt IP cố định cho máy chủ trên router để địa chỉ không đổi. Có thể "Thêm vào màn hình chính" để dùng như app.
 
 ### Ảnh sản phẩm (Supabase Storage)
-Trên supabase.com vào **Settings → API Keys**, chép khóa ở phần **Secret keys** (`sb_secret_…`) rồi dán khi `cai-dat.bat` hỏi, hoặc điền `SUPABASE_SECRET_KEY` trong `.env`. App tự tạo kho `product-images` khi tải ảnh đầu tiên.
+Trên supabase.com vào **Settings → API Keys**, chép khóa ở phần **Secret keys** (`sb_secret_…`) rồi dán khi `cai-dat.bat` hỏi, hoặc điền `SUPABASE_SECRET_KEY` trong `.env`. App tự tạo kho `product-images` khi tải ảnh đầu tiên. Ảnh món hàng ở trang Tính giá order cũng nằm trong kho này; xóa bảng giá thì ảnh bị xóa theo.
 - Ảnh được thu nhỏ còn tối đa 800 px ngay trên máy người dùng, chỉ tải lên khi bấm Lưu. Thay hoặc bỏ ảnh thì ảnh cũ bị xóa khỏi kho.
 - Kho ở chế độ công khai: ai có đúng link thì xem được ảnh. Khóa bí mật chỉ nằm trên máy chủ.
 - Không khai báo khóa thì app vẫn chạy, chỉ nhận link ảnh có sẵn.

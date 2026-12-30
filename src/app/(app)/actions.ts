@@ -6,19 +6,27 @@ import { prisma } from "@/lib/db";
 import { requireAdmin, requireUser, startSession } from "@/lib/auth";
 import { nextPartyCode, nextSku } from "@/lib/codes";
 import { isOrderEntry, isoDay, num, parseDay } from "@/lib/format";
+import { termsKey } from "@/lib/orderPrice";
 import { deleteImage, uploadImage } from "@/lib/storage";
 import { passwordProblem } from "@/lib/password";
 import { clearAttempt, takeAttempt } from "@/lib/throttle";
 import {
+  addDeposit,
   addOrderShipment,
+  cancelPreOrder,
   cancelPurchase,
   cancelSale,
   createCashEntry,
+  createOrderQuote,
+  createPreOrder,
   createPurchase,
   createSale,
+  getOrderTerms,
   getSettings,
   changeEntryFund,
   createTransfer,
+  removeOrderQuote,
+  updatePreOrder,
   withTx,
 } from "@/lib/services";
 import type { CarrierOpt, PartyOpt, ProductOpt } from "@/components/OrderForm";
@@ -41,6 +49,12 @@ const optDay = (v: string) => (v ? parseDay(v) : null);
 
 function refresh() {
   revalidatePath("/", "layout");
+}
+
+/** Xóa ảnh khỏi kho, trừ khi còn sản phẩm hoặc bảng tính giá dùng link này */
+async function dropImage(imageUrl: string) {
+  const used = await Promise.all([prisma.product.count({ where: { imageUrl } }), prisma.orderQuote.count({ where: { imageUrl } })]);
+  if (!used.some(Boolean)) await deleteImage(imageUrl);
 }
 
 /* ---------- Sản phẩm ---------- */
@@ -75,7 +89,7 @@ export async function saveProduct(_: ActionState, f: FormData): Promise<ActionSt
       created = { product: { id: p.id, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, price: num(p.price), cost: n(f, "cost"), stock: num(p.stock), imageUrl: p.imageUrl } };
     }
     // Đã thay ảnh: dọn ảnh cũ khỏi kho, trừ khi còn sản phẩm khác dùng chung link
-    if (oldImage && oldImage !== data.imageUrl && !(await prisma.product.count({ where: { imageUrl: oldImage } }))) await deleteImage(oldImage);
+    if (oldImage && oldImage !== data.imageUrl) await dropImage(oldImage);
     refresh();
     return { ok: "Đã lưu sản phẩm.", created };
   } catch (e) {
@@ -210,9 +224,12 @@ export type OrderPayload = {
   paid: number;
   /** "CASH" hoặc mã tài khoản ngân hàng */
   method: string;
+  /** Đơn đặt trước: ngày dự kiến hàng về */
   dueDate: string;
   note: string;
   updateCost?: boolean;
+  /** Đơn đặt trước được chuyển thành đơn bán này */
+  preOrderId?: string;
   /** Trang tạo đơn mở từ bản cũ của app không gửi mục này */
   shipments?: { carrierId: string; fee: number; /** Để trống: chưa trả, ghi nợ đối tác */ fund?: string }[];
 };
@@ -235,6 +252,7 @@ export async function submitSale(p: OrderPayload): Promise<ActionState> {
       note: p.note.trim(),
       allowNegativeStock: settings.allowNegativeStock,
       shipments: shipmentsOf(p),
+      preOrderId: p.preOrderId ? String(p.preOrderId) : null,
       userName: user.name,
     });
     return { goto: `/ban-hang/${sale.id}` };
@@ -247,6 +265,61 @@ export async function cancelSaleAction(id: string) {
   await requireAdmin();
   await cancelSale(id);
   refresh();
+}
+
+/* ---------- Đơn đặt trước ---------- */
+export async function submitPreOrder(p: OrderPayload): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    const pre = await createPreOrder({
+      date: parseDay(p.date),
+      customerId: p.partyId || null,
+      guestName: (p.guestName ?? "").trim(),
+      items: p.items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), price: Number(i.price) })),
+      discount: Number(p.discount ?? 0),
+      deposit: Number(p.paid),
+      fund: String(p.method ?? "CASH"),
+      expectedAt: optDay(p.dueDate),
+      note: p.note.trim(),
+      userName: user.name,
+    });
+    return { goto: `/dat-hang/${pre.id}` };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function savePreOrder(_: ActionState, f: FormData): Promise<ActionState> {
+  await requireUser();
+  try {
+    await updatePreOrder(s(f, "id"), { expectedAt: optDay(s(f, "expectedAt")), note: s(f, "note") });
+    refresh();
+    return { ok: "Đã lưu đơn đặt." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function submitDeposit(_: ActionState, f: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    await addDeposit(s(f, "id"), { date: parseDay(s(f, "date")), amount: n(f, "amount"), fund: s(f, "method") || "CASH", userName: user.name });
+    refresh();
+    return { ok: "Đã thu tiền cọc." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function cancelPreOrderAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const user = await requireAdmin();
+  try {
+    await cancelPreOrder(s(f, "id"), { date: parseDay(isoDay()), refund: n(f, "refund"), fund: s(f, "method") || "CASH", userName: user.name });
+    refresh();
+    return { ok: "Đã hủy đơn đặt." };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
 }
 
 export async function submitPurchase(p: OrderPayload): Promise<ActionState> {
@@ -304,7 +377,7 @@ export async function submitCash(_: ActionState, f: FormData): Promise<ActionSta
 
 export async function deleteCashEntry(id: string) {
   await requireAdmin();
-  const e = await prisma.cashEntry.findUnique({ where: { id } });
+  const e = await prisma.cashEntry.findUnique({ where: { id }, include: { preOrder: { select: { status: true } } } });
   if (!e) return;
   // Phiếu lập cùng lúc với đơn thì phải hủy đơn; phiếu thu / trả nợ về sau thì xóa riêng được
   if (isOrderEntry(e)) throw new Error("Phiếu gắn với đơn hàng, hãy hủy đơn thay vì xóa phiếu.");
@@ -430,4 +503,63 @@ export async function importLegacyAction(json: string): Promise<ActionState> {
   } catch (e) {
     return { error: errMsg(e) };
   }
+}
+
+/* ---------- Tính giá hàng order ---------- */
+/** Số không âm, không quá max; null nếu sai */
+const between = (f: FormData, k: string, max: number) => {
+  const v = Number(s(f, k));
+  return Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+};
+
+export async function saveOrderQuote(_: ActionState, f: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  let uploaded = "";
+  try {
+    const name = s(f, "name").slice(0, 200);
+    if (!name) return { error: "Nhập tên món hàng." };
+    const priceUsd = between(f, "priceUsd", 1e6);
+    const taxPct = between(f, "taxPct", 20);
+    const weightKg = between(f, "weightKg", 1000);
+    if (!priceUsd) return { error: "Nhập giá ở Mỹ lớn hơn 0." };
+    if (taxPct === null) return { error: "Mức thuế không hợp lệ." };
+    if (weightKg === null) return { error: "Cân nặng không hợp lệ." };
+    const { terms } = await getOrderTerms();
+    if (!terms.rate) return { error: "Chưa có tỷ giá nên chưa lưu được." };
+    // Tỷ giá hoặc phí đổi trong lúc đang nhập: để người dùng xem lại giá mới rồi mới lưu
+    if (s(f, "seen") !== termsKey(terms)) {
+      refresh();
+      return { error: "Tỷ giá hoặc phí vừa thay đổi. Xem lại giá mới rồi bấm Lưu lần nữa." };
+    }
+    const file = f.get("image");
+    if (file instanceof File && file.size > 0) uploaded = await uploadImage(file);
+    const { existed } = await createOrderQuote({ name, imageUrl: uploaded || null, priceUsd, taxPct, weightKg, rate: terms.rate, shipPerKg: terms.shipPerKg, markupPct: terms.markupPct, userId: user.id, createdBy: user.name });
+    refresh();
+    return { ok: existed ? "Đã lưu bảng giá. Món này đã có trong Sản phẩm & kho nên giá ở đó giữ nguyên." : "Đã lưu bảng giá và thêm món này vào Sản phẩm & kho." };
+  } catch (e) {
+    if (uploaded) await deleteImage(uploaded);
+    return { error: errMsg(e) };
+  }
+}
+
+export async function deleteOrderQuote(id: string) {
+  const user = await requireUser();
+  // Nhân viên chỉ xóa được bảng giá do mình lưu
+  const where = { id, ...(user.role === "ADMIN" ? {} : { userId: user.id }) };
+  for (const url of await removeOrderQuote(where)) await dropImage(url);
+  refresh();
+}
+
+export async function saveOrderTerms(_: ActionState, f: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const shipPerKg = between(f, "shipPerKg", 1e9);
+  const rate = between(f, "rate", 1e5);
+  const taxPct = between(f, "taxPct", 20);
+  const markupPct = between(f, "markupPct", 1000);
+  if (rate === null || (rate > 0 && rate < 1e4)) return { error: "Tỷ giá phải từ 10.000 đến 100.000 đồng, hoặc để trống." };
+  if (shipPerKg === null || taxPct === null || markupPct === null) return { error: "Có ô nhập chưa đúng." };
+  const entries = Object.entries({ orderShipPerKg: shipPerKg, orderUsdRate: rate, orderTaxPct: taxPct, orderMarkupPct: markupPct });
+  await prisma.$transaction(entries.map(([key, v]) => prisma.setting.upsert({ where: { key }, create: { key, value: String(v) }, update: { value: String(v) } })));
+  refresh();
+  return { ok: "Đã lưu mức tính giá." };
 }

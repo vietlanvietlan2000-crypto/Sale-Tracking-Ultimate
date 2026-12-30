@@ -49,6 +49,14 @@ export const TRANSFER = "Chuyển quỹ";
 export const CARRIER_PAY = "Trả phí vận chuyển";
 export const CARRIER_REFUND = "Đối tác vận chuyển hoàn tiền";
 
+/** Tiền khách cọc cho đơn đặt trước, và tiền cọc trả lại khi hủy đơn đặt */
+export const DEPOSIT = "Khách đặt cọc";
+export const DEPOSIT_REFUND = "Hoàn tiền cọc";
+
+/** Số ngày từ hôm nay đến ngày đó (âm là đã qua), tính theo ngày Việt Nam */
+export const daysUntil = (d: Date) => Math.round((parseDay(isoDay(d)).getTime() - parseDay(isoDay()).getTime()) / 86400000);
+
 /** Phiếu thu / chi được lập cùng lúc với đơn (khác với phiếu thu / trả nợ lập về sau) */
-export const isOrderEntry = (e: { category: string; saleId: string | null; purchaseId: string | null }) =>
-  Boolean(e.saleId || e.purchaseId) && e.category !== "Thu nợ khách" && e.category !== "Trả nợ NCC";
+export const isOrderEntry = (e: { category: string; saleId: string | null; purchaseId: string | null; preOrder?: { status: string } | null }) =>
+  // Cọc thu nhầm thì xóa được khi đơn đặt còn chờ; đã giao hoặc đã hủy thì phải giữ để khớp với đơn
+  (Boolean(e.saleId || e.purchaseId) || (Boolean(e.preOrder) && e.preOrder?.status !== "OPEN")) && e.category !== "Thu nợ khách" && e.category !== "Trả nợ NCC";

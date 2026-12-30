@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 /*
- * Ảnh sản phẩm lưu ở Supabase Storage, trong kho công khai "product-images" (app tự tạo khi tải ảnh đầu tiên).
+ * Ảnh sản phẩm và ảnh món hàng order lưu ở Supabase Storage, trong kho công khai "product-images" (app tự tạo khi tải ảnh đầu tiên).
  * Khóa bí mật chỉ dùng trên máy chủ; trình duyệt chỉ nhận link ảnh.
  */
 const BUCKET = "product-images";
@@ -45,7 +45,7 @@ function explain(r: { status: number; code: string; message: string }) {
   // Khóa sai thì Supabase trả lời là thiếu header authorization
   if (r.status === 401 || r.status === 403 || /authorization|jwt|api key/i.test(r.message)) return new Error("Khóa Supabase không đúng hoặc đã bị thu hồi. Chạy lại cai-dat.bat để dán khóa mới.");
   console.error("Supabase Storage:", r.status, r.code, r.message);
-  return new Error("Kho ảnh báo lỗi nên chưa lưu được ảnh. Thử lại sau, hoặc bỏ ảnh để lưu sản phẩm trước.");
+  return new Error("Kho ảnh báo lỗi nên chưa lưu được ảnh. Thử lại sau, hoặc bỏ ảnh để lưu trước.");
 }
 
 /** Tải ảnh lên kho, trả về link công khai */

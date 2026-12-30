@@ -3,10 +3,13 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type CashEntry, type PayMethod } from "@prisma/client";
 import { allocatePayments } from "./allocate";
 import { prisma } from "./db";
-import { nextCode } from "./codes";
-import { CARRIER_PAY, CARRIER_REFUND, TRANSFER, money, num } from "./format";
+import { nextCode, nextSku } from "./codes";
+import { CARRIER_PAY, CARRIER_REFUND, DEPOSIT, DEPOSIT_REFUND, TRANSFER, money, num } from "./format";
+import { CA_TAX, orderPrice, type OrderTerms, type QuoteInput } from "./orderPrice";
+import { vietcombankUsd } from "./usdRate";
 
 type Tx = Prisma.TransactionClient;
+type Num = Parameters<typeof num>[0];
 
 /** Chạy giao dịch, thử lại nếu trùng mã chứng từ do hai người lưu cùng lúc */
 export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -97,26 +100,43 @@ export type SaleInput = {
   note: string;
   allowNegativeStock: boolean;
   shipments: ShipmentInput[];
+  /** Đơn đặt trước được chuyển thành đơn bán này. `paid` khi đó là tiền trả thêm, chưa gồm tiền đã cọc. */
+  preOrderId?: string | null;
   userName: string;
 };
 
+/** Kiểm tra từng dòng và cộng tiền hàng; `empty`: thông báo khi chưa có dòng nào */
+function orderTotals(items: LineInput[], inputDiscount: number, empty: string) {
+  if (!items.length) throw new Error(empty);
+  for (const i of items) {
+    if (!(i.quantity > 0)) throw new Error("Số lượng phải lớn hơn 0.");
+    if (!(i.price >= 0)) throw new Error("Đơn giá không hợp lệ.");
+  }
+  const subtotal = items.reduce((s, i) => s + i.quantity * i.price, 0);
+  const discount = Math.min(Math.max(inputDiscount || 0, 0), subtotal);
+  return { subtotal, discount, total: subtotal - discount };
+}
+
 export async function createSale(input: SaleInput) {
-  if (!input.items.length) throw new Error("Đơn bán phải có ít nhất một sản phẩm.");
-  const subtotal = input.items.reduce((s, i) => s + i.quantity * i.price, 0);
-  const discount = Math.min(Math.max(input.discount, 0), subtotal);
-  const total = subtotal - discount;
-  if (input.paid < 0) throw new Error("Số tiền thanh toán không hợp lệ.");
-  if (input.paid > total) throw new Error("Số tiền khách trả lớn hơn tổng đơn.");
-  if (!input.customerId && input.paid < total) throw new Error("Khách lẻ phải thanh toán đủ. Hãy chọn khách hàng để ghi nợ.");
+  const { subtotal, discount, total } = orderTotals(input.items, input.discount, "Đơn bán phải có ít nhất một sản phẩm.");
+  if (!(input.paid >= 0)) throw new Error("Số tiền thanh toán không hợp lệ.");
 
   return withTx(async (tx) => {
+    let deposit = 0;
+    if (input.preOrderId) {
+      const pre = await tx.preOrder.findUnique({ where: { id: input.preOrderId } });
+      if (pre?.status !== "OPEN") throw new Error("Đơn đặt này đã giao hoặc đã hủy.");
+      deposit = await depositOf(tx, pre.id);
+      if (deposit > total) throw new Error("Tiền khách đã cọc lớn hơn tổng đơn. Hãy kiểm tra lại số lượng và giá.");
+    }
+    const paid = cents(input.paid + deposit);
+    if (paid > cents(total)) throw new Error("Số tiền khách trả lớn hơn tổng đơn.");
+    if (!input.customerId && paid < cents(total)) throw new Error("Khách lẻ phải thanh toán đủ. Hãy chọn khách hàng để ghi nợ.");
     const products = await tx.product.findMany({ where: { id: { in: input.items.map((i) => i.productId) } } });
     const byId = new Map(products.map((p) => [p.id, p]));
     const need = new Map<string, number>();
     for (const i of input.items) {
       if (!byId.has(i.productId)) throw new Error("Có sản phẩm không tồn tại.");
-      if (!(i.quantity > 0)) throw new Error("Số lượng phải lớn hơn 0.");
-      if (i.price < 0) throw new Error("Đơn giá không hợp lệ.");
       need.set(i.productId, (need.get(i.productId) ?? 0) + i.quantity);
     }
     if (!input.allowNegativeStock) {
@@ -169,11 +189,106 @@ export async function createSale(input: SaleInput) {
         },
       });
     }
+    if (input.preOrderId) {
+      await tx.preOrder.update({ where: { id: input.preOrderId }, data: { status: "DONE", saleId: sale.id } });
+      // Từ đây tiền cọc là tiền khách trả cho đơn bán, nên mới tính vào công nợ của khách
+      await tx.cashEntry.updateMany({ where: { preOrderId: input.preOrderId }, data: { saleId: sale.id, customerId: input.customerId } });
+    }
     return sale;
   });
 }
 
-/** Hủy đơn bán: trả hàng về kho, xóa các phiếu thu và phiếu chi phí vận chuyển của đơn */
+const cents = (v: number) => Math.round(v * 100);
+
+/** Tiền cọc còn giữ của một đơn đặt trước */
+async function depositOf(tx: Tx, preOrderId: string) {
+  const groups = await tx.cashEntry.groupBy({ by: ["type"], where: { preOrderId }, _sum: { amount: true } });
+  return groups.reduce((s, g) => s + (g.type === "IN" ? 1 : -1) * num(g._sum.amount), 0);
+}
+
+async function addDepositEntry(tx: Tx, pre: { id: string; code: string }, input: { date: Date; amount: number; fund: string; userName: string }, refund = false) {
+  await tx.cashEntry.create({
+    data: {
+      code: await nextCode(tx, refund ? "PC" : "PT", input.date),
+      date: input.date,
+      type: refund ? "OUT" : "IN",
+      amount: input.amount,
+      ...(await resolveFund(tx, input.fund)),
+      category: refund ? DEPOSIT_REFUND : DEPOSIT,
+      preOrderId: pre.id,
+      note: `${refund ? "Trả lại cọc" : "Tiền cọc"} đơn đặt ${pre.code}`,
+      createdBy: input.userName,
+    },
+  });
+}
+
+export type PreOrderInput = Pick<SaleInput, "date" | "customerId" | "guestName" | "items" | "discount" | "fund" | "note" | "userName"> & { deposit: number; expectedAt: Date | null };
+
+/** Ghi đơn đặt trước: không trừ kho, chưa tính doanh thu hay công nợ. Tiền cọc vào sổ quỹ ngay. */
+export async function createPreOrder(input: PreOrderInput) {
+  const { subtotal, discount, total } = orderTotals(input.items, input.discount, "Đơn đặt phải có ít nhất một sản phẩm.");
+  if (!input.customerId && !input.guestName) throw new Error("Hãy chọn khách hàng hoặc nhập tên người đặt.");
+  if (!(input.deposit >= 0)) throw new Error("Số tiền cọc không hợp lệ.");
+  if (cents(input.deposit) > cents(total)) throw new Error("Tiền cọc không được lớn hơn tổng đơn.");
+  return withTx(async (tx) => {
+    const ids = [...new Set(input.items.map((i) => i.productId))];
+    if ((await tx.product.count({ where: { id: { in: ids } } })) !== ids.length) throw new Error("Có sản phẩm không tồn tại.");
+    const { date, customerId, expectedAt, note, userName } = input;
+    const pre = await tx.preOrder.create({
+      data: {
+        code: await nextCode(tx, "DH", date),
+        date,
+        customerId,
+        guestName: customerId ? "" : input.guestName,
+        subtotal,
+        discount,
+        total,
+        expectedAt,
+        note,
+        createdBy: userName,
+        items: { create: input.items.map(({ productId, quantity, price }) => ({ productId, quantity, price })) },
+      },
+    });
+    if (input.deposit > 0) await addDepositEntry(tx, pre, { ...input, amount: input.deposit });
+    return pre;
+  });
+}
+
+async function openPreOrder(tx: Tx, id: string) {
+  const pre = await tx.preOrder.findUnique({ where: { id } });
+  if (pre?.status !== "OPEN") throw new Error("Đơn đặt này đã giao hoặc đã hủy.");
+  return pre;
+}
+
+/** Khách cọc thêm */
+export async function addDeposit(id: string, input: { date: Date; amount: number; fund: string; userName: string }) {
+  if (!(input.amount > 0)) throw new Error("Số tiền phải lớn hơn 0.");
+  return withTx(async (tx) => {
+    const pre = await openPreOrder(tx, id);
+    if (cents(input.amount + (await depositOf(tx, id))) > cents(num(pre.total))) throw new Error("Tiền cọc không được lớn hơn tổng đơn.");
+    await addDepositEntry(tx, pre, input);
+  });
+}
+
+export async function updatePreOrder(id: string, data: { expectedAt: Date | null; note: string }) {
+  return withTx(async (tx) => {
+    await openPreOrder(tx, id);
+    await tx.preOrder.update({ where: { id }, data });
+  });
+}
+
+/** Hủy đơn đặt. `refund`: tiền cọc trả lại khách; phần còn lại cửa hàng giữ, vẫn nằm trong quỹ. */
+export async function cancelPreOrder(id: string, input: { date: Date; refund: number; fund: string; userName: string }) {
+  if (!(input.refund >= 0)) throw new Error("Số tiền hoàn cọc không hợp lệ.");
+  return withTx(async (tx) => {
+    const pre = await openPreOrder(tx, id);
+    if (cents(input.refund) > cents(await depositOf(tx, id))) throw new Error("Số tiền trả lại lớn hơn tiền khách đã cọc.");
+    if (input.refund > 0) await addDepositEntry(tx, pre, { ...input, amount: input.refund }, true);
+    await tx.preOrder.update({ where: { id }, data: { status: "CANCELLED" } });
+  });
+}
+
+/** Hủy đơn bán: trả hàng về kho, xóa các phiếu thu và phiếu chi phí vận chuyển của đơn. Đơn chuyển từ đơn đặt thì đơn đặt mở lại, giữ nguyên tiền cọc. */
 export async function cancelSale(id: string) {
   return withTx(async (tx) => {
     const sale = await tx.sale.findUnique({ where: { id }, include: { items: true } });
@@ -181,6 +296,11 @@ export async function cancelSale(id: string) {
     if (sale.status === "CANCELLED") return sale;
     for (const i of sale.items) {
       await tx.product.update({ where: { id: i.productId }, data: { stock: { increment: i.quantity } } });
+    }
+    const pre = await tx.preOrder.findUnique({ where: { saleId: id } });
+    if (pre) {
+      await tx.cashEntry.updateMany({ where: { preOrderId: pre.id }, data: { saleId: null, customerId: null } });
+      await tx.preOrder.update({ where: { id: pre.id }, data: { status: "OPEN", saleId: null } });
     }
     await tx.cashEntry.deleteMany({ where: { OR: [{ saleId: id }, { shipment: { saleId: id } }] } });
     return tx.sale.update({ where: { id }, data: { status: "CANCELLED" } });
@@ -512,4 +632,57 @@ export async function getSettings() {
       .split(",").map((x) => x.trim()).filter(Boolean),
     incomeCategories: (s.incomeCategories ?? "Góp vốn,Thu khác").split(",").map((x) => x.trim()).filter(Boolean),
   };
+}
+
+const sameName = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Lưu bảng tính giá và đưa món đó vào danh mục sản phẩm (tồn kho 0). Tên đã có thì dùng sản phẩm đó, không sửa giá của nó. */
+export async function createOrderQuote(input: QuoteInput & { name: string; imageUrl: string | null; userId: string; createdBy: string }) {
+  return withTx(async (tx) => {
+    const key = sameName(input.name);
+    const known = (await tx.product.findMany({ where: { active: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, imageUrl: true } })).find((p) => sameName(p.name) === key);
+    let productId = known?.id;
+    if (!productId) {
+      const { cost, price } = orderPrice(input);
+      productId = (await tx.product.create({ data: { sku: await nextSku(tx), name: input.name, category: "Hàng order", cost, price, imageUrl: input.imageUrl, fromQuote: true } })).id;
+    } else if (!known!.imageUrl && input.imageUrl) await tx.product.update({ where: { id: productId }, data: { imageUrl: input.imageUrl } });
+    await tx.orderQuote.create({ data: { ...input, productId } });
+    return { existed: Boolean(known) };
+  });
+}
+
+/** Sản phẩm do bảng tính giá tạo ra và chưa dùng vào việc gì thì xóa cùng bảng tính giá */
+const unusedQuoteProduct = { fromQuote: true, stock: 0, quotes: { none: {} }, saleItems: { none: {} }, purchaseItems: { none: {} }, preOrderItems: { none: {} } };
+
+/** Xóa bảng tính giá; trả về các ảnh có thể đã hết người dùng */
+export async function removeOrderQuote(where: Prisma.OrderQuoteWhereInput) {
+  return withTx(async (tx) => {
+    const quote = await tx.orderQuote.findFirst({ where, include: { product: { select: { imageUrl: true } } } });
+    if (!quote) return [];
+    await tx.orderQuote.delete({ where: { id: quote.id } });
+    if (quote.productId) await tx.product.deleteMany({ where: { id: quote.productId, ...unusedQuoteProduct } });
+    return [...new Set([quote.imageUrl, quote.product?.imageUrl].filter((x) => x != null))];
+  });
+}
+
+/** Sắp hết hàng. Hàng order chưa nhập lần nào thì không tính, vì vốn chưa từng có trong kho. */
+export const isLow = (p: { stock: Num; minStock: Num; fromQuote: boolean; _count: { purchaseItems: number } }) =>
+  num(p.stock) <= num(p.minStock) && !(p.fromQuote && num(p.stock) === 0 && p._count.purchaseItems === 0);
+
+/** Số lượng khách đang đặt trước của từng sản phẩm */
+export async function preOrderedQty() {
+  const rows = await prisma.preOrderItem.groupBy({ by: ["productId"], where: { preOrder: { status: "OPEN" } }, _sum: { quantity: true } });
+  return new Map(rows.map((r) => [r.productId, num(r._sum.quantity)]));
+}
+
+/** Các mức tính giá hàng order đang áp dụng. rateAt: lúc đọc tỷ giá Vietcombank, chỉ có khi đang dùng tỷ giá đó. */
+export async function getOrderTerms() {
+  const rows = await prisma.setting.findMany({ where: { key: { startsWith: "order" } } });
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const fixedRate = num(s.orderUsdRate);
+  const bank = fixedRate ? null : await vietcombankUsd();
+  let rate = fixedRate || bank?.rate || 0;
+  if (!rate) rate = num((await prisma.orderQuote.findFirst({ orderBy: { createdAt: "desc" }, select: { rate: true } }))?.rate);
+  const terms: OrderTerms = { taxPct: num(s.orderTaxPct ?? CA_TAX), rate, shipPerKg: num(s.orderShipPerKg), markupPct: num(s.orderMarkupPct) };
+  return { terms, fixedRate, rateAt: bank?.at ?? null };
 }

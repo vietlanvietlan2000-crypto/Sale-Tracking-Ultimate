@@ -34,15 +34,15 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
   const party = { select: { name: true } };
   const ids = q && search(
     indexOf(
-      await prisma.cashEntry.findMany({ where: scope, select: { id: true, code: true, note: true, category: true, customer: party, supplier: party, carrier: party } }),
-      (e) => ({ name: [e.customer?.name, e.supplier?.name, e.carrier?.name, e.category, e.note].filter(Boolean).join(" "), codes: [e.code] }),
+      await prisma.cashEntry.findMany({ where: scope, select: { id: true, code: true, note: true, category: true, customer: party, supplier: party, carrier: party, preOrder: { select: { guestName: true, customer: party } } } }),
+      (e) => ({ name: [e.customer?.name ?? e.preOrder?.customer?.name ?? e.preOrder?.guestName, e.supplier?.name, e.carrier?.name, e.category, e.note].filter(Boolean).join(" "), codes: [e.code] }),
     ),
     q,
     { guess: false },
   ).items.map((e) => e.id);
   const where: Prisma.CashEntryWhereInput = ids ? { ...scope, id: { in: ids } } : scope;
   const [rows, count, before, period, settings, customers, suppliers, carriers, user, accounts, funds] = await Promise.all([
-    prisma.cashEntry.findMany({ where, include: { customer: true, supplier: true, carrier: true, bankAccount: { select: { name: true } }, sale: { select: { code: true } }, purchase: { select: { code: true } } }, orderBy: [{ date: "desc" }, { createdAt: "desc" }], skip: (page - 1) * PER, take: PER }),
+    prisma.cashEntry.findMany({ where, include: { customer: true, supplier: true, carrier: true, bankAccount: { select: { name: true } }, sale: { select: { code: true } }, purchase: { select: { code: true } }, preOrder: { select: { code: true, status: true, guestName: true, customer: { select: { id: true, name: true } } } } }, orderBy: [{ date: "desc" }, { createdAt: "desc" }], skip: (page - 1) * PER, take: PER }),
     prisma.cashEntry.count({ where }),
     prisma.cashEntry.groupBy({ by: ["type"], where: { ...counted, date: { lt: parseDay(from) } }, _sum: { amount: true } }),
     prisma.cashEntry.groupBy({ by: ["type"], where: { ...counted, date: dayRange(from, to) }, _sum: { amount: true } }),
@@ -133,13 +133,15 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
                   <td data-label={t("Loại")}>{tr(r.category)}</td>
                   <td className="wide">
                     {r.customer && <Link className="link" href={`/khach-hang/${r.customer.id}`}>{r.customer.name}</Link>}
+                    {!r.customer && r.preOrder && (r.preOrder.customer ? <Link className="link" href={`/khach-hang/${r.preOrder.customer.id}`}>{r.preOrder.customer.name}</Link> : r.preOrder.guestName)}
                     {r.supplier && <Link className="link" href={`/nha-cung-cap/${r.supplier.id}`}>{r.supplier.name}</Link>}
                     {r.carrier && <Link className="link" href={`/van-chuyen/${r.carrier.id}`}>{r.carrier.name}</Link>}
                   </td>
                   <td className="wide max-w-64">
                     {r.sale && <Link className="link" href={`/ban-hang/${r.saleId}`}>{r.sale.code}</Link>}
                     {r.purchase && <Link className="link" href={`/mua-hang/${r.purchaseId}`}>{r.purchase.code}</Link>}
-                    {!r.sale && !r.purchase && r.note}
+                    {!r.sale && r.preOrder && <Link className="link" href={`/dat-hang/${r.preOrderId}`}>{r.preOrder.code}</Link>}
+                    {!r.sale && !r.purchase && !r.preOrder && r.note}
                   </td>
                   <td data-label={t("Quỹ")}>{r.bankAccount?.name ?? tr(methodLabel[r.method])}</td>
                   <td data-label={t("Thu")} className="num font-medium text-good">{r.type === "IN" ? money(r.amount) : ""}</td>

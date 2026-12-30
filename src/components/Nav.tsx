@@ -1,5 +1,5 @@
 "use client";
-import { BarChart3, Factory, LayoutDashboard, LogOut, Menu, Package, PackagePlus, Plus, Receipt, Settings, Truck, Users, Wallet, X } from "lucide-react";
+import { BarChart3, Calculator, CalendarClock, Factory, LayoutDashboard, LogOut, Menu, Package, PackagePlus, Plus, Receipt, Settings, Truck, Users, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -14,8 +14,10 @@ const groups: { title: Key; items: Item[] }[] = [
     items: [
       { href: "/", label: "Tổng quan", icon: LayoutDashboard },
       { href: "/ban-hang", label: "Đơn bán|menu", icon: Receipt },
+      { href: "/dat-hang", label: "Đặt trước|menu", icon: CalendarClock },
       { href: "/mua-hang", label: "Đơn mua|menu", icon: PackagePlus },
       { href: "/so-quy", label: "Sổ quỹ", icon: Wallet },
+      { href: "/tinh-gia", label: "Tính giá order|menu", icon: Calculator },
     ],
   },
   {
@@ -35,7 +37,7 @@ const groups: { title: Key; items: Item[] }[] = [
     ],
   },
 ];
-const tabs: Item[] = [groups[0].items[0], groups[0].items[1], groups[0].items[3]];
+const tabs: Item[] = [groups[0].items[0], groups[0].items[1], groups[0].items[4]];
 
 export default function Nav({ shopName, userName, isAdmin, logout }: { shopName: string; userName: string; isAdmin: boolean; logout: () => Promise<void> }) {
   const path = usePathname();
@@ -89,7 +91,7 @@ export default function Nav({ shopName, userName, isAdmin, logout }: { shopName:
           </div>
           <nav className="seg mt-2 hidden w-full lg:flex">
             {groups.flatMap((g) => visible(g.items)).map((i) => (
-              <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined} className="seg-item h-9 flex-auto px-2">
+              <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined} className="seg-item h-9 flex-auto px-1.5">
                 <i.icon className="max-xl:hidden" />
                 {t(i.label)}
               </Link>
